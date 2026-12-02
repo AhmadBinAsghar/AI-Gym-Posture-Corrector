@@ -4,17 +4,19 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import authReducer from './slices/authSlice';
 import exerciseReducer from './slices/exerciseSlice';
 import historyReducer from './slices/historySlice';
+import guidesReducer from './slices/guideSlice';
 
 const persistConfig = {
   key: 'root',
   storage: AsyncStorage,
-  whitelist: ['auth', 'history'], // not 'exercise': joints change every frame,
+  whitelist: ['auth', 'history', 'guides'], // not 'exercise': joints change every frame,
 };
 
 const rootReducer = {
   auth: authReducer,
   exercise: exerciseReducer,
   history: historyReducer,
+  guides: guidesReducer,
 };
 
 const persistedReducer = persistReducer(persistConfig, (state, action) => {
@@ -22,6 +24,7 @@ const persistedReducer = persistReducer(persistConfig, (state, action) => {
     auth: rootReducer.auth(state?.auth, action),
     exercise: rootReducer.exercise(state?.exercise, action),
     history: rootReducer.history(state?.history, action),
+    guides: rootReducer.guides(state?.guides, action),
   };
 });
 

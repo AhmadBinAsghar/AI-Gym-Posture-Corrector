@@ -1,3 +1,5 @@
+import { exerciseByName } from '../constants/exercises';
+
 /**
  * Spoken nudge when the camera has not seen the user for a while: "I can't see you".
  *  - waits `afterMs` of continuous absence before the first reminder
@@ -10,16 +12,11 @@
  * true of squats: a curl needs the arm close to the camera, not the user further away, so
  * telling a curler to step back sent them in exactly the wrong direction.
  */
-const REMINDERS = {
-  'Deep Squats': "I can't see you. Please step back so your whole body is in the frame.",
-  'Bicep Curls': "I can't see you. Come a little closer so your shoulder, arm and hand fill the outline.",
-  Pushups: "I can't see you. Line your whole body up with the outline.",
-};
-
-export const REMINDER_TEXT = REMINDERS['Deep Squats'];
+// Per-exercise wording lives in the exercise catalogue.
+export const REMINDER_TEXT = "I can't see you. Please step back so your whole body is in the frame.";
 
 /** The "I can't see you" line for this exercise. */
-export const reminderFor = exercise => REMINDERS[exercise] || REMINDER_TEXT;
+export const reminderFor = exercise => exerciseByName(exercise)?.reminder || REMINDER_TEXT;
 
 export const createPresenceReminder = ({ afterMs = 8000, repeatMs = 20000, graceMs = 14000 } = {}) => {
   let startedAt = null;

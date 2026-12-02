@@ -3,6 +3,7 @@ import {
   widthPercentageToDP as wp,
   heightPercentageToDP as hp,
 } from 'react-native-responsive-screen';
+import { rf } from '../../../utils/responsive';
 import { colors } from '../../../constants/colors';
 
 export const styles = StyleSheet.create({
@@ -17,7 +18,7 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   logoText: {
-    fontSize: hp('6.5%'),
+    fontSize: rf(53),
     marginBottom: hp('1%'),
     zIndex: 1,
   },
@@ -31,7 +32,7 @@ export const styles = StyleSheet.create({
     filter: 'blur(40px)',
   },
   appName: {
-    fontSize: hp('4%'),
+    fontSize: rf(33),
     fontWeight: '900',
     color: colors.text,
     letterSpacing: 2,
@@ -41,7 +42,7 @@ export const styles = StyleSheet.create({
     color: colors.purple,
   },
   subtitle: {
-    fontSize: hp('1.8%'),
+    fontSize: rf(15),
     color: colors.textSecondary,
     marginTop: hp('1%'),
     letterSpacing: 1.5,

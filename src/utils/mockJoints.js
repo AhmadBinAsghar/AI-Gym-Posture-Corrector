@@ -5,6 +5,9 @@
 // Squat and pushup are side-view exercises: the far-side limbs sit just behind the near ones.
 const SIDE_VIEW_OFFSET = 12;
 
+/** The exercises that have a demo skeleton (and so a calibration panel). */
+export const CALIBRATED_EXERCISES = ['Deep Squats', 'Bicep Curls', 'Pushups'];
+
 export const generateMockJoints = (exercise, sliders, { width: SCREEN_WIDTH, height: SCREEN_HEIGHT }) => {
   const { kneeSlider, backSlider, elbowSlider, elbowTuckSlider, hipSlider } = sliders;
   

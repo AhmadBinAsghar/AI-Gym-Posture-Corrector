@@ -3,6 +3,8 @@ import {
   widthPercentageToDP as wp,
   heightPercentageToDP as hp,
 } from 'react-native-responsive-screen';
+import { rf } from '../../../utils/responsive';
+import { colors } from '../../../constants/colors';
 
 export const styles = StyleSheet.create({
   container: {
@@ -18,12 +20,12 @@ export const styles = StyleSheet.create({
     paddingBottom: hp('2%'),
   },
   greeting: {
-    fontSize: hp('3%'),
+    fontSize: rf(25),
     fontWeight: '900',
     color: '#FFFFFF',
   },
   emailText: {
-    fontSize: hp('1.6%'),
+    fontSize: rf(13),
     color: '#9CA3AF',
     marginTop: hp('0.5%'),
     fontWeight: '500',
@@ -38,7 +40,7 @@ export const styles = StyleSheet.create({
   },
   logoutText: {
     color: '#EF4444',
-    fontSize: hp('1.5%'),
+    fontSize: rf(12),
     fontWeight: '700',
   },
   statsContainer: {
@@ -63,12 +65,12 @@ export const styles = StyleSheet.create({
     color: '#10B981',
   },
   statVal: {
-    fontSize: hp('3%'),
+    fontSize: rf(25),
     fontWeight: '800',
     color: '#FFFFFF',
   },
   statLbl: {
-    fontSize: hp('1.6%'),
+    fontSize: rf(13),
     color: '#9CA3AF',
     marginTop: hp('0.5%'),
     fontWeight: '600',
@@ -84,16 +86,48 @@ export const styles = StyleSheet.create({
     marginBottom: hp('1.5%'),
   },
   sectionTitle: {
-    fontSize: hp('2.2%'),
+    fontSize: rf(18),
     fontWeight: '800',
     color: '#FFFFFF',
   },
   sectionAction: {
-    fontSize: hp('1.6%'),
+    fontSize: rf(13),
     color: '#9F7AEA',
     fontWeight: '700',
   },
   listContent: {
     paddingBottom: hp('3%'),
+  },
+  // Category filter chips
+  chipScroll: {
+    flexGrow: 0,
+    // The exercise list below takes the remaining height; without this the row was squeezed
+    // and the chip labels were cut off at the bottom.
+    flexShrink: 0,
+    marginBottom: hp('1.5%'),
+  },
+  chipRow: {
+    gap: 8,
+    alignItems: 'center',
+  },
+  chip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: colors.dot,
+    backgroundColor: '#1E1E26',
+  },
+  chipSelected: {
+    backgroundColor: colors.purple,
+    borderColor: colors.purple,
+  },
+  chipText: {
+    fontSize: rf(13),
+    color: colors.textSecondary,
+    fontWeight: '700',
+  },
+  chipTextSelected: {
+    color: '#FFFFFF',
   },
 });

@@ -26,6 +26,7 @@ export const showDialog = (title, message, buttons, options = {}) => {
     buttons: buttons && buttons.length ? buttons : [{ text: 'OK' }],
     icon: options.icon,
     details: options.details,
+    steps: options.steps,
   });
   if (queue.length === 1) publish();
 };
@@ -55,11 +56,15 @@ export const AppDialogHost = () => {
   };
   // Back button / tap outside behaves like the Cancel button, and only when there is one:
   // the workout summary has no Cancel, so it cannot be dismissed without choosing.
-  const cancelButton = dialog.buttons.find(b => b.style === 'cancel');
+  // A dialog with a single button (an "OK" / "Got it" notice) is dismissed by it too.
+  const cancelButton = dialog.buttons.find(b => b.style === 'cancel') || (dialog.buttons.length === 1 ? dialog.buttons[0] : null);
   const onRequestClose = () => cancelButton && press(cancelButton);
 
   const landscape = width > height;
   const stacked = dialog.buttons.length > 2;
+  // Short screens (landscape, small phones): tighter layout and the stat tiles in one row,
+  // so the whole card usually fits without scrolling.
+  const compact = height < 560;
 
   return (
     <Modal
@@ -73,29 +78,54 @@ export const AppDialogHost = () => {
       <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={onRequestClose}>
         <TouchableOpacity
           activeOpacity={1}
-          style={[styles.card, landscape && styles.cardLandscape, { maxHeight: height * 0.9 }]}
+          style={[
+            styles.card,
+            landscape && styles.cardLandscape,
+            compact && landscape && styles.cardWide,
+            { maxHeight: height * 0.92 },
+          ]}
         >
-          <ScrollView bounces={false} contentContainerStyle={styles.content}>
+          {/* Only the content scrolls; the buttons below always stay on screen. Before, a
+              tall summary in landscape pushed Save/Discard below the bottom edge. */}
+          <ScrollView
+            bounces={false}
+            style={styles.scroll}
+            contentContainerStyle={[styles.content, compact && styles.contentCompact]}
+          >
             {dialog.icon ? (
-              <View style={styles.iconBubble}>
-                <Text style={styles.icon}>{dialog.icon}</Text>
+              <View style={[styles.iconBubble, compact && styles.iconBubbleCompact]}>
+                <Text style={[styles.icon, compact && styles.iconCompact]}>{dialog.icon}</Text>
               </View>
             ) : null}
-            <Text style={styles.title}>{dialog.title}</Text>
+            <Text style={[styles.title, compact && styles.titleCompact]}>{dialog.title}</Text>
             {dialog.message ? <Text style={styles.message}>{dialog.message}</Text> : null}
 
-            {dialog.details ? (
-              <View style={styles.details}>
-                {dialog.details.map(d => (
-                  <View key={d.label} style={styles.detailCell}>
-                    <Text style={styles.detailValue}>{d.value}</Text>
-                    <Text style={styles.detailLabel}>{d.label}</Text>
+            {dialog.steps ? (
+              <View style={styles.steps}>
+                {dialog.steps.map((step, i) => (
+                  <View key={step} style={styles.stepRow}>
+                    <View style={styles.stepNum}>
+                      <Text style={styles.stepNumText}>{i + 1}</Text>
+                    </View>
+                    <Text style={styles.stepText}>{step}</Text>
                   </View>
                 ))}
               </View>
             ) : null}
 
-            <View style={[styles.buttons, stacked && styles.buttonsStacked]}>
+            {dialog.details ? (
+              <View style={[styles.details, compact && styles.detailsCompact]}>
+                {dialog.details.map(d => (
+                  <View key={d.label} style={[styles.detailCell, compact && styles.detailCellCompact]}>
+                    <Text style={styles.detailValue} numberOfLines={1} adjustsFontSizeToFit>{d.value}</Text>
+                    <Text style={styles.detailLabel} numberOfLines={1} adjustsFontSizeToFit>{d.label}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+          </ScrollView>
+
+          <View style={[styles.buttons, stacked && styles.buttonsStacked, compact && styles.buttonsCompact]}>
               {dialog.buttons.map(b => (
                 <TouchableOpacity activeOpacity={0.7}
                   key={b.text}
@@ -115,8 +145,7 @@ export const AppDialogHost = () => {
                   </Text>
                 </TouchableOpacity>
               ))}
-            </View>
-          </ScrollView>
+          </View>
         </TouchableOpacity>
       </TouchableOpacity>
     </Modal>
@@ -148,7 +177,9 @@ const styles = StyleSheet.create({
     maxWidth: 440,
   },
   content: {
-    padding: 22,
+    paddingHorizontal: 22,
+    paddingTop: 22,
+    paddingBottom: 18,
     alignItems: 'center',
   },
   iconBubble: {
@@ -204,14 +235,89 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: 2,
   },
+  // Numbered how-to steps (exercise guide).
+  steps: {
+    width: '100%',
+    marginTop: 14,
+    gap: 10,
+  },
+  stepRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  stepNum: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(124, 58, 237, 0.25)',
+    borderWidth: 1,
+    borderColor: 'rgba(124, 58, 237, 0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 10,
+    marginTop: 1,
+  },
+  stepNumText: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  stepText: {
+    flex: 1,
+    color: colors.text,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  // Fixed footer under the scrolling content.
   buttons: {
     flexDirection: 'row',
-    width: '100%',
-    marginTop: 18,
+    paddingHorizontal: 22,
+    paddingBottom: 22,
+    paddingTop: 4,
     gap: 10,
   },
   buttonsStacked: {
     flexDirection: 'column',
+  },
+  buttonsCompact: {
+    paddingHorizontal: 16,
+    paddingBottom: 14,
+  },
+  scroll: {
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  contentCompact: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 10,
+  },
+  iconBubbleCompact: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    marginBottom: 8,
+  },
+  iconCompact: {
+    fontSize: 19,
+  },
+  titleCompact: {
+    fontSize: 17,
+  },
+  detailsCompact: {
+    flexWrap: 'nowrap',
+    gap: 6,
+    marginTop: 12,
+  },
+  detailCellCompact: {
+    width: 'auto',
+    flex: 1,
+    marginBottom: 0,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+  },
+  cardWide: {
+    maxWidth: 560,
   },
   button: {
     flex: 1,

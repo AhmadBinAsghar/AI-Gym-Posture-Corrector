@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, FlatList, TouchableOpacity } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDashboard } from '../hooks/useDashboard';
 import { styles } from '../styles/dashboard.styles';
@@ -11,6 +11,9 @@ const DashboardScreen = () => {
     totalWorkouts,
     averageAccuracy,
     exercises,
+    categories,
+    category,
+    setCategory,
     handleSelectExercise,
     handleLogout,
     handleViewHistory,
@@ -46,6 +49,30 @@ const DashboardScreen = () => {
             <Text style={styles.sectionAction}>View History 📊</Text>
           </TouchableOpacity>
         </View>
+
+        {/* Category filter: with a dozen exercises the list is long, so let the user narrow it. */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.chipScroll}
+          contentContainerStyle={styles.chipRow}
+        >
+          {categories.map((c) => {
+            const selected = c === category;
+            return (
+              <TouchableOpacity
+                key={c}
+                onPress={() => setCategory(c)}
+                activeOpacity={0.7}
+                style={[styles.chip, selected && styles.chipSelected]}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+              >
+                <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{c}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
 
         <FlatList
           data={exercises}

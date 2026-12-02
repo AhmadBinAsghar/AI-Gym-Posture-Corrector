@@ -1,11 +1,15 @@
 {
   "$schema": "https://nitro.margelo.com/nitro.schema.json",
-  "cxxNamespace": ["poselandmarker"],
+  "cxxNamespace": [
+    "poselandmarker"
+  ],
   "ios": {
     "iosModuleName": "PoseLandmarker"
   },
   "android": {
-    "androidNamespace": ["poselandmarker"],
+    "androidNamespace": [
+      "poselandmarker"
+    ],
     "androidCxxLibName": "PoseLandmarker"
   },
   "autolinking": {
@@ -13,14 +17,24 @@
       "android": {
         "language": "kotlin",
         "implementationClassName": "HybridPoseLandmarker"
+      },
+      "ios": {
+        "language": "swift",
+        "implementationClassName": "HybridPoseLandmarker"
       }
     },
     "Speaker": {
       "android": {
         "language": "kotlin",
         "implementationClassName": "HybridSpeaker"
+      },
+      "ios": {
+        "language": "swift",
+        "implementationClassName": "HybridSpeaker"
       }
     }
   },
-  "ignorePaths": ["node_modules"]
+  "ignorePaths": [
+    "node_modules"
+  ]
 }

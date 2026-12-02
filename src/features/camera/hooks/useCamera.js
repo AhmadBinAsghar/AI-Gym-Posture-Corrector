@@ -6,7 +6,9 @@ import { CommonResolutions, useCameraDevice, useCameraPermission, useFrameOutput
 import { createSynchronizable, runOnJS } from 'react-native-worklets';
 import { createPoseLandmarker, createSpeaker } from 'react-native-pose-landmarker';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { PostureEngine, GUARDS, TURN_SIDEWAYS_WARNING } from '../../../utils/postureEngine';
+import { PostureEngine, GUARDS, TURN_SIDEWAYS_WARNING, FACE_CAMERA_WARNING } from '../../../utils/postureEngine';
+import { isHoldExercise, exerciseByName } from '../../../constants/exercises';
+import { markGuideSeen } from '../../../redux/slices/guideSlice';
 import { mapPoseToScreen } from '../../../utils/poseMapping';
 import { generateMockJoints } from '../../../utils/mockJoints';
 import { createWarningFilter } from '../../../utils/warningFilter';
@@ -54,6 +56,8 @@ export const useCamera = () => {
   const [isCalibrationOpen, setIsCalibrationOpen] = useState(false);
   const [viewSize, setViewSize] = useState({ width: SCREEN_WIDTH, height: SCREEN_HEIGHT });
   const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const seenGuides = useSelector(state => state.guides?.seen);
 
   const [kneeSlider, setKneeSlider] = useState(170);
   const [backSlider, setBackSlider] = useState(10);
@@ -196,14 +200,7 @@ export const useCamera = () => {
     };
 
     if (recordingRef.current) {
-      const exercise = exerciseRef.current;
-      if (exercise === 'Deep Squats') {
-        evaluationResult = PostureEngine.evaluateSquat(normalizedJoints, postureStateRef.current);
-      } else if (exercise === 'Bicep Curls') {
-        evaluationResult = PostureEngine.evaluateBicepCurl(normalizedJoints, postureStateRef.current);
-      } else if (exercise === 'Pushups') {
-        evaluationResult = PostureEngine.evaluatePushup(normalizedJoints, postureStateRef.current);
-      }
+      evaluationResult = PostureEngine.evaluate(exerciseRef.current, normalizedJoints, postureStateRef.current);
     }
 
     const isTrackedFrame = evaluationResult.isTracking !== false;
@@ -241,9 +238,9 @@ export const useCamera = () => {
       );
     }
 
-    // TEMP DIAG: pushup and squat tuning.
+    // TEMP DIAG: tuning for every exercise except the curl (logged above).
     if (
-      (exerciseRef.current === 'Pushups' || exerciseRef.current === 'Deep Squats') &&
+      exerciseRef.current !== 'Bicep Curls' &&
       recordingRef.current &&
       (diagNow - lastCurlLogRef.current > 150 || evaluationResult.isRepCompleted)
     ) {
@@ -258,10 +255,13 @@ export const useCamera = () => {
         const H = nj[`${s}Hip`], K = nj[`${s}Knee`], An = nj[`${s}Ankle`];
         return `${s[0]}:S=${p(S)} E=${p(E)} W=${p(W)} H=${p(H)} K=${p(K)} A=${p(An)}` +
           ` Hl=${p(nj[`${s}Heel`])} T=${p(nj[`${s}FootIndex`])}` +
-          ` elb=${A(S, E, W)} hip=${A(S, H, K)} knee=${A(H, K, An)}`;
+          ` elb=${A(S, E, W)} hip=${A(S, H, K)} knee=${A(H, K, An)} arm=${A(H, S, E)}`;
       };
       const st = evaluationResult.nextState || {};
-      const tag = exerciseRef.current === 'Pushups' ? '[pushup]' : '[squat]';
+      const tag =
+        exerciseRef.current === 'Pushups' ? '[pushup]'
+          : exerciseRef.current === 'Deep Squats' ? '[squat]'
+            : `[${exerciseRef.current}]`;
       console.log(
         `${tag} ${side('left')} | ${side('right')}` +
         ` | track=${isTrackedFrame} ok=${evaluationResult.isPostureCorrect} warn=${evaluationResult.warning || '-'}` +
@@ -415,13 +415,7 @@ export const useCamera = () => {
       nextState: calibrationStateRef.current,
     };
 
-    if (activeExercise === 'Deep Squats') {
-      evaluationResult = PostureEngine.evaluateSquat(normalizedJoints, calibrationStateRef.current);
-    } else if (activeExercise === 'Bicep Curls') {
-      evaluationResult = PostureEngine.evaluateBicepCurl(normalizedJoints, calibrationStateRef.current);
-    } else if (activeExercise === 'Pushups') {
-      evaluationResult = PostureEngine.evaluatePushup(normalizedJoints, calibrationStateRef.current);
-    }
+    evaluationResult = PostureEngine.evaluate(activeExercise, normalizedJoints, calibrationStateRef.current);
 
     dispatch(updateSkeleton({
       joints: evaluationResult.isTracking !== false ? evaluationResult.joints : {},
@@ -463,11 +457,14 @@ export const useCamera = () => {
 
   const lastRepsRef = useRef(0);
   useEffect(() => {
-    if (reps > lastRepsRef.current && voiceEnabled && !isPaused && !isCalibrationOpen) {
-      speaker.speak(coachRef.current.onRep(reps, Date.now()));
+    // A timed hold (plank) ticks once a second: announce every 10 seconds instead.
+    const hold = isHoldExercise(activeExercise);
+    if (reps > lastRepsRef.current && (!hold || reps % 10 === 0) && voiceEnabled && !isPaused && !isCalibrationOpen) {
+      const said = coachRef.current.onRep(reps, Date.now());
+      speaker.speak(hold ? `${said} seconds` : said);
     }
     lastRepsRef.current = reps;
-  }, [reps, voiceEnabled, isPaused, isCalibrationOpen, speaker]);
+  }, [reps, activeExercise, voiceEnabled, isPaused, isCalibrationOpen, speaker]);
 
   useEffect(() => {
     if (!voiceEnabled || isPaused) speaker.stop();
@@ -486,22 +483,26 @@ export const useCamera = () => {
       }
       const text = reminderRef.current.update(isTrackingRef.current, Date.now());
       if (text) {
-        // Somebody facing the camera is visible, so "step back" would be wrong advice.
-        speaker.speak(warningRef.current === TURN_SIDEWAYS_WARNING ? `${TURN_SIDEWAYS_WARNING}.` : reminderFor(exerciseRef.current));
+        // Somebody turned the wrong way is visible, so "step back" would be wrong advice.
+        const turn = [TURN_SIDEWAYS_WARNING, FACE_CAMERA_WARNING].includes(warningRef.current);
+        speaker.speak(turn ? `${warningRef.current}.` : reminderFor(exerciseRef.current));
       }
     }, 1000);
     return () => clearInterval(id);
   }, [isRecording, speaker]);
 
   // Once per workout, tell the user how to place the phone. Mute/pause are read through
-  // refs so toggling them later does not repeat the instructions.
+  // refs so toggling them later does not repeat the instructions. Waits while the how-to
+  // guide is open, so the voice does not talk over the user reading it.
+  const introSpokenRef = useRef(false);
   useEffect(() => {
-    if (!isRecording || !activeExercise) return undefined;
+    if (!isRecording || !activeExercise || guideOpen || introSpokenRef.current) return undefined;
     const id = setTimeout(() => {
+      introSpokenRef.current = true;
       if (voiceEnabledRef.current && !pausedRef.current) speaker.speak(introFor(activeExercise));
     }, 1200); // let the camera open first
     return () => clearTimeout(id);
-  }, [isRecording, activeExercise, speaker]);
+  }, [isRecording, activeExercise, guideOpen, speaker]);
 
   const flipCamera = useCallback(() => {
     setCameraType(prev => (prev === 'front' ? 'back' : 'front'));
@@ -555,7 +556,7 @@ export const useCamera = () => {
       {
         icon: '🎉',
         details: [
-          { label: 'Repetitions', value: String(reps) },
+          { label: isHoldExercise(activeExercise) ? 'Seconds Held' : 'Repetitions', value: String(reps) },
           { label: 'Form Accuracy', value: `${accuracyScore}%` },
           { label: 'Calories Burned', value: `${calories} kcal` },
           { label: 'Active Time', value: `${duration}s` },
@@ -578,9 +579,46 @@ export const useCamera = () => {
     [navigation]
   );
 
+  // How-to guide: opens by itself the first time an exercise is started on this device, and
+  // from the camera's info button any time after. The workout pauses while it is open (no
+  // clock, no scoring) and goes back to how it was when it is closed.
+  const showGuide = useCallback(() => {
+    const info = exerciseByName(activeExercise);
+    if (!info?.steps || summaryOpenRef.current) return;
+    const wasPaused = pausedRef.current;
+    setGuideOpen(true);
+    setIsPaused(true);
+    speaker.stop();
+    showDialog(
+      `How to do ${info.name}`,
+      // The spoken set-up line without its leading "Exercise name." -- where to put the phone.
+      info.intro.replace(/^[^.]+\.\s*/, ''),
+      [
+        {
+          text: 'Got it',
+          onPress: () => {
+            setGuideOpen(false);
+            setIsPaused(wasPaused);
+            dispatch(markGuideSeen(info.name));
+          },
+        },
+      ],
+      { icon: info.icon, steps: info.steps }
+    );
+  }, [activeExercise, speaker, dispatch]);
+
+  const autoGuideRef = useRef(false);
+  useEffect(() => {
+    if (!isRecording || !activeExercise || autoGuideRef.current) return;
+    autoGuideRef.current = true;
+    if (!seenGuides?.[activeExercise]) showGuide();
+  }, [isRecording, activeExercise, seenGuides, showGuide]);
+
   return {
     user,
     activeExercise,
+    showGuide,
+    hasGuide: !!exerciseByName(activeExercise)?.steps,
     reps,
     calories,
     duration,

@@ -1,5 +1,6 @@
 import { StyleSheet } from 'react-native';
 import { widthPercentageToDP as wp, heightPercentageToDP as hp } from 'react-native-responsive-screen';
+import { rf } from '../../../utils/responsive';
 import { colors } from '../../../constants/colors';
 
 export const styles = StyleSheet.create({
@@ -15,7 +16,7 @@ export const styles = StyleSheet.create({
   },
   skipText: {
     color: colors.textSecondary,
-    fontSize: hp('1.75%'), // Responsive typography
+    fontSize: rf(14), // Responsive typography
     fontWeight: '700',
     letterSpacing: 0.5,
   },
@@ -35,11 +36,11 @@ export const styles = StyleSheet.create({
     filter: 'blur(40px)',
   },
   emoji: {
-    fontSize: hp('9%'), // Scaling the tracking graphics/emojis dynamically
+    fontSize: rf(74), // Scaling the tracking graphics/emojis dynamically
     marginBottom: hp('3.5%'),
   },
   title: {
-    fontSize: hp('3%'), // High-contrast bold headers scaled for device layout height
+    fontSize: rf(25), // High-contrast bold headers
     fontWeight: '900',
     color: colors.text,
     textAlign: 'center',
@@ -47,7 +48,7 @@ export const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   description: {
-    fontSize: hp('1.75%'), // Optimized technical microcopy scale
+    fontSize: rf(14), // Optimized technical microcopy scale
     color: colors.textSecondary,
     textAlign: 'center',
     lineHeight: hp('2.75%'),

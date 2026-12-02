@@ -1,7 +1,8 @@
 import { createSlice } from '@reduxjs/toolkit';
+import { exerciseByName } from '../../constants/exercises';
 
 const initialState = {
-  activeExercise: null, // "Deep Squats" | "Bicep Curls" | "Pushups" | null
+  activeExercise: null, // an exercise name from constants/exercises, or null
   isRecording: false,
   reps: 0,
   calories: 0,
@@ -59,10 +60,8 @@ const exerciseSlice = createSlice({
     incrementDuration: (state) => {
       if (state.isRecording && state.isTracking && !state.isCalibrationFrame) {
         state.duration += 1;
-        // estimated calories burned: squats (0.15/sec), curls (0.08/sec), pushups (0.12/sec)
-        const burnRate = 
-          state.activeExercise === 'Bicep Curls' ? 0.08 :
-          state.activeExercise === 'Pushups' ? 0.12 : 0.15;
+        // estimated calories burned, per exercise (see constants/exercises)
+        const burnRate = exerciseByName(state.activeExercise)?.burnRate ?? 0.15;
         state.calories = Math.floor(state.duration * burnRate);
       }
     },

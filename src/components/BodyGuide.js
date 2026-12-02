@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text } from 'react-native';
 import { useSelector } from 'react-redux';
+import { exerciseByName } from '../constants/exercises';
 
 /**
  * "Stand here" body outline drawn over the camera preview.
@@ -18,15 +19,12 @@ import { useSelector } from 'react-redux';
 const TRACKED = '#10B981';
 const WAITING = 'rgba(255,255,255,0.55)';
 
-const HINTS = {
-  'Bicep Curls': 'Stand so your arm fills the outline',
-  Pushups: 'Lie down so your body fills the outline',
-  'Deep Squats': 'Stand so the outline covers you',
-};
-
 const BodyGuide = ({ width, height, activeExercise }) => {
   const isTracking = useSelector(state => state.exercise.isTracking);
   if (!width || !height) return null;
+  // Outline shape and hint come from the exercise catalogue.
+  const info = exerciseByName(activeExercise);
+  const guide = info?.guide || 'full';
 
   const color = isTracking ? TRACKED : WAITING;
   const outline = {
@@ -38,7 +36,7 @@ const BodyGuide = ({ width, height, activeExercise }) => {
   const parts = [];
   let hintY = height * 0.7;
 
-  if (activeExercise === 'Pushups') {
+  if (guide === 'lying') {
     // Lying down: a head at one end of a body bar sitting low in the frame.
     const t = height * 0.13;
     const top = height * 0.52;
@@ -52,7 +50,7 @@ const BodyGuide = ({ width, height, activeExercise }) => {
     );
     hintY = top + t + 12;
   } else {
-    const upperOnly = activeExercise === 'Bicep Curls';
+    const upperOnly = guide === 'upper';
     const h = height * (upperOnly ? 0.42 : 0.56);
     const top = height * (upperOnly ? 0.2 : 0.19);
     const cx = width / 2;
@@ -115,7 +113,7 @@ const BodyGuide = ({ width, height, activeExercise }) => {
             textShadowOffset: { width: 0, height: 1 },
           }}
         >
-          {HINTS[activeExercise] || HINTS['Deep Squats']}
+          {info?.hint || 'Stand so the outline covers you'}
         </Text>
       )}
     </View>

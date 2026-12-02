@@ -8,14 +8,22 @@ import { styles, landscapeStyles } from '../styles/camera.styles';
 import SkeletonCanvas from '../../../components/SkeletonCanvas';
 import BodyGuide from '../../../components/BodyGuide';
 import CustomAlert from '../../../components/CustomAlert';
+import { isHoldExercise } from '../../../constants/exercises';
+import { CALIBRATED_EXERCISES } from '../../../utils/mockJoints';
 
 // Memoised so the screen re-rendering for the HUD (reps, accuracy, ...) does not re-create the
 // whole camera view every time. Its props are all referentially stable now.
 const MemoCamera = React.memo(Camera);
 
+// The calibration panel is a testing/demo tool: on in debug builds, off in the release build
+// real users install.
+const SHOW_CALIBRATION = __DEV__;
+
 const CameraScreen = () => {
   const {
     activeExercise,
+    showGuide,
+    hasGuide,
     reps,
     calories,
     duration,
@@ -126,7 +134,7 @@ const CameraScreen = () => {
             <Text style={styles.hudBadgeText}>{activeExercise}</Text>
           </View>
           <View style={[styles.hudBadge, styles.hudBadgeReps]}>
-            <Text style={styles.hudBadgeText}>REPS: {reps}</Text>
+            <Text style={styles.hudBadgeText}>{isHoldExercise(activeExercise) ? `HOLD: ${reps}s` : `REPS: ${reps}`}</Text>
           </View>
           <View style={[styles.hudBadge, isPostureCorrect ? styles.hudBadgeGood : styles.hudBadgeBad]}>
             <Text style={styles.hudBadgeText}>ACC: {accuracyScore}%</Text>
@@ -141,6 +149,19 @@ const CameraScreen = () => {
                 <Text style={styles.hudBadgeText}>🔥 {calories} Kcal</Text>
               </View>
             </>
+          )}
+          {/* Reopens the how-to guide for this exercise. */}
+          {hasGuide && (
+            <TouchableOpacity
+              activeOpacity={0.7}
+              style={styles.infoBtn}
+              onPress={showGuide}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel={`How to do ${activeExercise}`}
+            >
+              <Text style={styles.infoBtnText}>i</Text>
+            </TouchableOpacity>
           )}
         </View>
 
@@ -173,7 +194,10 @@ const CameraScreen = () => {
         </View>
       </View>
 
-      {/* 5. Floating Interactive Calibration Override Dashboard */}
+      {/* 5. Floating Interactive Calibration Override Dashboard.
+          A developer/demo tool: shown in debug builds only (__DEV__), so the Play Store
+          release never shows it to real users. It never changes the real thresholds. */}
+      {SHOW_CALIBRATION && CALIBRATED_EXERCISES.includes(activeExercise) && (
       <View style={[styles.calibrationContainer, ls.calibrationContainer]}>
         <View style={styles.calibrationHeader}>
           <Text style={styles.calibrationTitle}>🔬 Interactive Calibration Override</Text>
@@ -269,6 +293,7 @@ const CameraScreen = () => {
           </ScrollView>
         )}
       </View>
+      )}
     </View>
   );
 };

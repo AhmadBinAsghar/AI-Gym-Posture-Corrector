@@ -46,10 +46,16 @@ export const useHistory = () => {
     } catch (e) {
       // A skipped sync (one already running) is not an error worth showing.
       if (e?.name === 'ConditionError') return;
-      const needsLogin = typeof e === 'string' && /log in again/i.test(e);
+      const text = typeof e === 'string' ? e : '';
+      const needsLogin = /log in again/i.test(text);
+      const networkish = /network|fetch|abort|timed? ?out|connection|internet/i.test(text);
       showDialog(
         'Sync failed',
-        needsLogin ? e : 'Could not reach the cloud. Your workouts are safe on this device.',
+        needsLogin
+          ? text
+          : networkish
+            ? 'Could not reach the cloud. Your workouts are safe on this device.'
+            : 'The cloud did not accept these workouts. They are kept safe on this device.',
         null,
         { icon: '☁️' }
       );
@@ -59,7 +65,9 @@ export const useHistory = () => {
   const handleClear = () => {
     showDialog(
       'Reset local history?',
-      'This deletes your workouts from this device, including any not yet synced.',
+      isCloudUser(user)
+        ? 'This clears your workouts from this device. Workouts already synced stay in the cloud and come back the next time you sync; any marked Offline (not yet synced) are deleted for good.'
+        : 'This deletes your workouts from this device for good. Guest workouts are not backed up to the cloud.',
       [
         { text: 'Cancel', style: 'cancel' },
         {

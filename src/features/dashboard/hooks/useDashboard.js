@@ -1,37 +1,11 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { showDialog } from '../../../components/AppDialog';
 import { useDispatch, useSelector } from 'react-redux';
 import { logout } from '../../../redux/slices/authSlice';
 import { startWorkout } from '../../../redux/slices/exerciseSlice';
 import { useNavigation } from '@react-navigation/native';
 import { resetTo } from '../../../utils/navigationReset';
-
-const EXERCISES = [
-  {
-    id: 'squats',
-    name: 'Deep Squats',
-    target: 'Quads, Glutes & Hamstrings',
-    difficulty: 'Intermediate',
-    duration: '3 Sets x 10 Reps',
-    icon: '🏋️',
-  },
-  {
-    id: 'curls',
-    name: 'Bicep Curls',
-    target: 'Biceps & Forearms',
-    difficulty: 'Beginner',
-    duration: '3 Sets x 12 Reps',
-    icon: '💪',
-  },
-  {
-    id: 'pushups',
-    name: 'Pushups',
-    target: 'Chest, Shoulders & Triceps',
-    difficulty: 'Intermediate',
-    duration: '3 Sets x 15 Reps',
-    icon: '🧘',
-  },
-];
+import { EXERCISES, CATEGORIES } from '../../../constants/exercises';
 
 export const useDashboard = () => {
   const dispatch = useDispatch();
@@ -42,6 +16,13 @@ export const useDashboard = () => {
   const logs = useMemo(
     () => (allLogs || []).filter((log) => log.userId === user?.id),
     [allLogs, user?.id]
+  );
+
+  // Category filter above the exercise list ("All", "Legs", ...).
+  const [category, setCategory] = useState('All');
+  const exercises = useMemo(
+    () => (category === 'All' ? EXERCISES : EXERCISES.filter((e) => e.category === category)),
+    [category]
   );
 
   const totalWorkouts = logs.length;
@@ -86,7 +67,10 @@ export const useDashboard = () => {
     logs,
     totalWorkouts,
     averageAccuracy,
-    exercises: EXERCISES,
+    exercises,
+    categories: CATEGORIES,
+    category,
+    setCategory,
     handleSelectExercise,
     handleLogout,
     handleViewHistory,

@@ -32,7 +32,12 @@ const Button = ({
       {isLoading ? (
         <ActivityIndicator color={isSecondary ? '#7C3AED' : '#FFFFFF'} size="small" />
       ) : (
-        <Text style={[
+        // One line, shrunk to fit if needed: with a large system font size a long label
+        // ("Guest Offline Sandbox Mode") used to wrap and spill out of the fixed-height button.
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          style={[
           styles.text,
           isSecondary && styles.textSecondary,
           disabled && styles.textDisabled

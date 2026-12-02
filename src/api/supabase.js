@@ -14,7 +14,21 @@ const SUPABASE_ANON_KEY = (EnvKey || '').trim() || PLACEHOLDER_KEY;
 export const isSupabaseConfigured =
   SUPABASE_URL !== PLACEHOLDER_URL && SUPABASE_ANON_KEY !== PLACEHOLDER_KEY;
 
+/**
+ * Every Supabase request gives up after this long. Without a limit, a request caught by a
+ * dropped connection could hang for minutes, holding the sync lock the whole time.
+ */
+const REQUEST_TIMEOUT_MS = 15000;
+const fetchWithTimeout = (input, init = {}) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  // Keep honouring the caller's own abort signal, if it passed one.
+  init.signal?.addEventListener?.('abort', () => controller.abort());
+  return fetch(input, { ...init, signal: controller.signal }).finally(() => clearTimeout(timer));
+};
+
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  global: { fetch: fetchWithTimeout },
   auth: {
     // Supabase must keep (and refresh) its own session. With persistSession off, the app
     // looked logged in after a restart but the client had no session, so row-level

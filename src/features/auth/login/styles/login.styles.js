@@ -4,6 +4,7 @@ import {
   heightPercentageToDP as hp,
 } from 'react-native-responsive-screen';
 import { colors } from '../../../../constants/colors';
+import { rf } from '../../../../utils/responsive';
 
 export const styles = StyleSheet.create({
   container: {
@@ -14,28 +15,33 @@ export const styles = StyleSheet.create({
     flexGrow: 1,
     paddingHorizontal: wp('6%'),
     justifyContent: 'center',
-    paddingVertical: hp('5%'),
+    // Short phones: 3% top and bottom keeps the whole form on one screen (5% pushed the footer
+    // link off a 640dp phone). Tablets: the form keeps a readable width, centred.
+    paddingVertical: hp('3%'),
+    width: '100%',
+    maxWidth: 520,
+    alignSelf: 'center',
   },
   titleContainer: {
     alignItems: 'center',
-    marginBottom: hp('4.5%'),
+    marginBottom: hp('3%'),
   },
   title: {
-    fontSize: hp('3.5%'),
+    fontSize: rf(29),
     fontWeight: '900',
     color: colors.text,
     marginBottom: hp('1%'),
     letterSpacing: 0.5,
   },
   subtitle: {
-    fontSize: hp('1.7%'),
+    fontSize: rf(14),
     color: colors.textSecondary,
     textAlign: 'center',
     fontWeight: '500',
   },
   form: {
     width: '100%',
-    marginBottom: hp('3%'),
+    marginBottom: hp('2%'),
   },
   submitBtn: {
     marginTop: hp('2%'),
@@ -43,7 +49,7 @@ export const styles = StyleSheet.create({
   dividerContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginVertical: hp('2.5%'),
+    marginVertical: hp('2%'),
   },
   line: {
     flex: 1,
@@ -53,7 +59,7 @@ export const styles = StyleSheet.create({
   dividerText: {
     color: colors.divider,
     paddingHorizontal: wp('3%'),
-    fontSize: hp('1.5%'),
+    fontSize: rf(12),
     fontWeight: '700',
   },
   sandboxBtn: {
@@ -66,15 +72,16 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
+    paddingVertical: 12, // 48dp-tall touch target
   },
   footerText: {
     color: colors.textSecondary,
-    fontSize: hp('1.7%'),
+    fontSize: rf(14),
     fontWeight: '500',
   },
   linkText: {
     color: colors.purple,
-    fontSize: hp('1.7%'),
+    fontSize: rf(14),
     fontWeight: '700',
   },
   forgotRow: {
@@ -82,11 +89,11 @@ export const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   logoText: {
-    fontSize: hp('6.5%'),
+    fontSize: rf(45),
     marginBottom: hp('1%'),
   },  errorText: {
     color: colors.error || '#EF4444',
-    fontSize: hp('1.75%'),
+    fontSize: rf(14),
     marginTop: hp('0.75%'),
     paddingLeft: wp('1%'),
   },});

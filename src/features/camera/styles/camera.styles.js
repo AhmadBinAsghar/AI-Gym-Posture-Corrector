@@ -64,6 +64,24 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  // Circled "i": reopens the exercise's how-to guide.
+  infoBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(30, 30, 38, 0.85)',
+    borderWidth: 2,
+    borderColor: '#9F7AEA',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  infoBtnText: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '900',
+    fontStyle: 'italic',
+    fontFamily: 'serif',
+  },
   hudBadgeText: {
     color: '#FFFFFF',
     fontSize: 12,

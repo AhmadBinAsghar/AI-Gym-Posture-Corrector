@@ -20,3 +20,12 @@ jest.mock('@react-native-async-storage/async-storage', () => {
   };
   return { __esModule: true, default: api, ...api };
 });
+
+// NetInfo is a native module too. Tests run "online" unless a test mocks it differently.
+jest.mock('@react-native-community/netinfo', () => {
+  const api = {
+    fetch: async () => ({ isConnected: true }),
+    addEventListener: () => () => {},
+  };
+  return { __esModule: true, default: api, ...api };
+});

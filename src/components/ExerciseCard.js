@@ -5,11 +5,8 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
  * Exercise display card for the Dashboard
  */
 const ExerciseCard = ({ exercise, onPress }) => {
-  const { name, target, difficulty, duration, icon } = exercise;
+  const { name, target, duration, icon } = exercise;
 
-  // color coding based on difficulty
-  const isBeginner = difficulty === 'Beginner';
-  
   return (
     <TouchableOpacity
       activeOpacity={0.7}
@@ -20,30 +17,19 @@ const ExerciseCard = ({ exercise, onPress }) => {
         <View style={styles.iconContainer}>
           <Text style={styles.icon}>{icon}</Text>
         </View>
-        <View style={[
-          styles.badge,
-          isBeginner ? styles.badgeBeginner : styles.badgeIntermediate
-        ]}>
-          <Text style={[
-            styles.badgeText,
-            isBeginner ? styles.textBeginner : styles.textIntermediate
-          ]}>
-            {difficulty}
-          </Text>
-        </View>
       </View>
 
       <Text style={styles.title}>{name}</Text>
       
       <View style={styles.details}>
+        {/* Value nested in the label's Text so a long line wraps inside the card on narrow
+            screens or with a large system font, instead of running off the right edge. */}
         <View style={styles.detailRow}>
-          <Text style={styles.label}>🎯 Targets: </Text>
-          <Text style={styles.value}>{target}</Text>
+          <Text style={styles.label}>🎯 Targets: <Text style={styles.value}>{target}</Text></Text>
         </View>
-        
+
         <View style={styles.detailRow}>
-          <Text style={styles.label}>⏱️ Recommendation: </Text>
-          <Text style={styles.value}>{duration}</Text>
+          <Text style={styles.label}>⏱️ Recommendation: <Text style={styles.value}>{duration}</Text></Text>
         </View>
       </View>
 
@@ -86,27 +72,6 @@ const styles = StyleSheet.create({
   },
   icon: {
     fontSize: 22,
-  },
-  badge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  badgeBeginner: {
-    backgroundColor: 'rgba(16, 185, 129, 0.15)', // transparent lime green
-  },
-  badgeIntermediate: {
-    backgroundColor: 'rgba(159, 122, 234, 0.15)', // transparent purple
-  },
-  badgeText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  textBeginner: {
-    color: '#10B981',
-  },
-  textIntermediate: {
-    color: '#9F7AEA',
   },
   title: {
     fontSize: 20,

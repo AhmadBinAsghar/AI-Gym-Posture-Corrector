@@ -18,6 +18,40 @@ export const THRESHOLDS = {
   // hipMin: shoulder-hip-knee fallback when the ankle is not visible.
   // downAt/upAt: live fast reps topped out at only ~130-160 for a frame or two between dips.
   pushup: { sagMin: 165, pikeMin: 155, hipMin: 150, downAt: 105, upAt: 130 },
+
+  // The exercises below start from standard coaching cues and joint ranges; unlike the three
+  // above they have not yet been tuned on live captures, so expect to adjust them after testing.
+  //
+  // Lunge, side view: the bending knee (the smaller of the two knee angles) reaches ~90 at the
+  // bottom. torsoMax: chest lean from vertical. kneeForwardMax: front shin lean from vertical.
+  // Live (11-29): good lunges read front knee 76-95, back knee 46-79, chest lean 3-22 (25 was
+  // too tight for a deep rep). stanceMin: feet apart front-to-back, in thighs (see
+  // evaluateLunge). ankleJump: an ankle further than this many thighs from where it was last
+  // trusted is a landmark glitch, unless it stays there ankleSettleFrames frames (a real step).
+  lunge: { downAt: 100, upAt: 155, torsoMax: 30, kneeForwardMax: 45, stanceMin: 0.8, ankleJump: 0.35, ankleSettleFrames: 3 },
+  // Romanian deadlift, side view: hip angle (shoulder-hip-knee) closes to ~90-110 at the
+  // bottom. kneeMin: the knees stay soft but nearly straight -- bending them more turns it into
+  // a squat. lowestTorso: trunk from vertical; past horizontal (90) the back cannot stay flat.
+  rdl: { hingeAt: 115, standAt: 160, kneeMin: 125, lowestTorso: 105 },
+  // Bent-over row, side view: elbow angle; the trunk must stay hinged forward torsoMin degrees.
+  row: { pulledAt: 100, extendedAt: 145, torsoMin: 30 },
+  // Shoulder press, front view: elbow angle, hands above the shoulders at the top.
+  // unevenMax: wrist height difference as a share of shoulder width.
+  press: { downAt: 100, upAt: 155, unevenMax: 0.5 },
+  // Lateral raise, front view: arm angle from the trunk (hip-shoulder-elbow).
+  // tooHigh: well above shoulder height. elbowMin: arms stay nearly straight while raised.
+  lateral: { upAt: 75, downAt: 30, tooHigh: 115, elbowMin: 130 },
+  // Jumping jacks, front view: ankle spread as a multiple of hip width.
+  jacks: { openFeet: 1.6, closedFeet: 1.25 },
+  // Plank, side view lying: the same straight-body limits as the pushup.
+  plank: { sagMin: 165, pikeMin: 155, hipMin: 150 },
+  // Glute bridge, lying on the back: hip extension (shoulder-hip-knee, past 180 when the hips
+  // rise above the shoulder-knee line). archMax: over-arching the lower back at the top.
+  // kneeMax: feet too far from the hips (knee angle at the top). Lying flat with the knees up
+  // reads ~135 (thighs ~45 deg off the floor), so "lowered" needs headroom above that.
+  bridge: { topAt: 160, bottomAt: 145, archMax: 195, kneeMax: 120 },
+  // Sit-up, lying on the back: hip angle (shoulder-hip-knee). kneeMax: knees kept bent.
+  situp: { upAt: 75, downAt: 115, kneeMax: 140 },
 };
 
 /**
@@ -59,6 +93,7 @@ const similarLength = (a, b, max) =>
   a >= GUARDS.minSegmentPx && b >= GUARDS.minSegmentPx && a / b <= max && b / a <= max;
 
 export const TURN_SIDEWAYS_WARNING = 'Turn sideways so I can check your form';
+export const FACE_CAMERA_WARNING = 'Face the camera so I can see both arms';
 
 /**
  * True when the user faces (or backs onto) the camera: the two shoulders are far apart
@@ -133,13 +168,118 @@ const isPlausiblePushup = (shoulder, hip, knee, elbow, wrist) =>
   Math.abs(shoulder.x - knee.x) > 1.2 * Math.abs(shoulder.y - knee.y);
 
 /**
+ * Straight-body check shared by pushups and the plank. Measured to the ankle, not the knee: a
+ * sagging body drops the knees together with the hips, so shoulder-hip-knee still read 160-175
+ * ("straight") on visibly sagging pushups, while shoulder-hip-ankle read 173-179 straight and
+ * 143-162 sagging. Without a visible ankle it falls back to the knee with the looser `hipMin`.
+ *
+ * The angle is unsigned (0-180), so the hip's side of the shoulder-ankle (or knee) line tells
+ * sagging (hip below the line) from piking (hip above it). Sagging is the fault that hurts the
+ * lower back, so it gets the stricter limit.
+ */
+const bodyLine = (joints, side, { sagMin, pikeMin, hipMin }) => {
+  const shoulder = joints[`${side}Shoulder`];
+  const hip = joints[`${side}Hip`];
+  const ankle = joints[`${side}Ankle`];
+  const useAnkle = !!ankle && dist(hip, ankle) >= GUARDS.minSegmentPx;
+  const lineEnd = useAnkle ? ankle : joints[`${side}Knee`];
+  const hipAngle = PostureEngine.calculateAngle(shoulder, hip, lineEnd);
+  const dx = lineEnd.x - shoulder.x;
+  const lineY = dx === 0
+    ? (shoulder.y + lineEnd.y) / 2
+    : shoulder.y + ((lineEnd.y - shoulder.y) * (hip.x - shoulder.x)) / dx;
+  const sagging = hip.y > lineY;
+  const limit = !useAnkle ? hipMin : sagging ? sagMin : pikeMin;
+  return { hipAngle, sagging, ok: hipAngle >= limit };
+};
+
+// ---- Shared by the newer exercises -------------------------------------------------------
+
+const SIDES = ['left', 'right'];
+
+/** One side's joints by plain name: limb(joints, 'left').knee === joints.leftKnee. */
+const limb = (joints, side) => ({
+  shoulder: joints[`${side}Shoulder`],
+  elbow: joints[`${side}Elbow`],
+  wrist: joints[`${side}Wrist`],
+  hip: joints[`${side}Hip`],
+  knee: joints[`${side}Knee`],
+  ankle: joints[`${side}Ankle`],
+});
+
+/** The first side (left, then right) that has every named joint, or null. */
+const sideWith = (joints, names) =>
+  SIDES.find(s => names.every(n => limb(joints, s)[n])) || null;
+
+/** How far the segment bottom->top tips away from straight up, in degrees (0 = vertical). */
+const fromVertical = (top, bottom) =>
+  PostureEngine.calculateAngle(top, bottom, { x: bottom.x, y: bottom.y - 100 });
+
+const notTracked = (joints, nextState, warning = '') => ({
+  joints,
+  isPostureCorrect: true,
+  isTracking: false,
+  warning,
+  nextState,
+});
+
+/**
+ * The common start of every newer evaluator, the same guards the pushup uses: a body that
+ * fails the plausibility test is not scored (with a few frames' grace once it was tracked, so
+ * one bad frame does not blank the skeleton), and a plausible one must hold for
+ * GUARDS.stableFrames frames before it is scored. Returns `{ early }` -- a result to return
+ * as is -- or `{ streak }` when the frame should be scored.
+ */
+const gateBody = (joints, prevState, plausible, lostWarning) => {
+  if (!plausible) {
+    const misses = (prevState?.misses || 0) + 1;
+    if ((prevState?.streak || 0) >= GUARDS.stableFrames && misses <= GUARDS.maxMisses) {
+      return { early: notTracked(joints, { ...prevState, misses }) };
+    }
+    return {
+      early: notTracked(joints, { ...prevState, pending: null, streak: 0, misses: 0, lastAt: null }, lostWarning),
+    };
+  }
+  const streak = (prevState?.streak || 0) + 1;
+  if (streak < GUARDS.stableFrames) {
+    return { early: notTracked(joints, { ...prevState, pending: null, streak, misses: 0 }) };
+  }
+  return { streak };
+};
+
+/** Turns the named joints red on the drawn skeleton. */
+const markWrong = (checkedJoints, names) => {
+  for (const n of names) if (checkedJoints[n]) checkedJoints[n].correct = false;
+};
+
+/** Packs a scored frame: the rep state from advancePhase plus the tracking streak. */
+const scored = (joints, isPostureCorrect, warning, phase, streak, extra = {}) => {
+  const { isRepCompleted, ...nextState } = phase;
+  return {
+    joints,
+    isPostureCorrect,
+    warning: isPostureCorrect ? '' : warning,
+    isRepCompleted,
+    nextState: { ...nextState, streak, misses: 0, ...extra },
+  };
+};
+
+/**
  * Debounced rep state machine. A change from 'up' to 'down' (or back) is accepted only
  * after GUARDS.confirmFrames consecutive frames agree, and a completed rep is only
  * counted if at least GUARDS.minRepMs passed since the previous one.
  */
 const advancePhase = (
   prevState,
-  { upPhase, downPhase, inDown, inUp, downSure = false, confirmFrames = GUARDS.confirmFrames },
+  {
+    upPhase,
+    downPhase,
+    inDown,
+    inUp,
+    downSure = false,
+    confirmFrames = GUARDS.confirmFrames,
+    minRepMs = GUARDS.minRepMs,
+  },
   now
 ) => {
   // Anything that is not the down phase counts as the up phase. The rep state carried between
@@ -164,7 +304,7 @@ const advancePhase = (
   if (!sure && count < confirmFrames) {
     return { phase, lastRepAt, pending: { to: target, count }, isRepCompleted: false };
   }
-  const completesRep = target === upPhase && now - lastRepAt >= GUARDS.minRepMs;
+  const completesRep = target === upPhase && now - lastRepAt >= minRepMs;
   return {
     phase: target,
     lastRepAt: completesRep ? now : lastRepAt,
@@ -442,7 +582,7 @@ export const PostureEngine = {
       return { joints, isPostureCorrect: true, isTracking: false, warning: 'Position for pushup', nextState: { ...prevState, pending: null, streak: 0, misses: 0 } };
     }
 
-    const { shoulder, hip, knee, elbow, wrist } = sideOf(side);
+    const { shoulder, elbow, wrist } = sideOf(side);
 
     // A real body stays plausible; noise rarely does for several frames in a row.
     const streak = (prevState?.streak || 0) + 1;
@@ -450,14 +590,8 @@ export const PostureEngine = {
       return { joints, isPostureCorrect: true, isTracking: false, warning: '', nextState: { ...prevState, pending: null, streak, misses: 0 } };
     }
 
-    // 1. Body line (hip angle). Measured to the ankle, not the knee: a sagging body drops the
-    // knees together with the hips, so shoulder-hip-knee still read 160-175 ("straight") on
-    // visibly sagging reps. Shoulder-hip-ankle read 173-179 straight and 143-162 sagging.
-    // Without a visible ankle, fall back to the knee with the looser limit.
-    const ankle = joints[`${side}Ankle`];
-    const useAnkle = !!ankle && dist(hip, ankle) >= GUARDS.minSegmentPx;
-    const lineEnd = useAnkle ? ankle : knee;
-    const hipAngle = this.calculateAngle(shoulder, hip, lineEnd);
+    // 1. Body line: hips neither sagging nor piked (see bodyLine).
+    const line = bodyLine(joints, side, THRESHOLDS.pushup);
 
     // 2. Arm flex angle
     // Both arms bend together in a pushup. When the other arm also looks like an arm and the
@@ -478,20 +612,9 @@ export const PostureEngine = {
 
     const checkedJoints = JSON.parse(JSON.stringify(joints));
 
-    // The angle is unsigned (0-180), so use the hip's side of the shoulder-ankle (or knee)
-    // line to tell sagging (hip below the line) from piking (hip above it). Sagging is the
-    // fault that hurts the lower back, so it gets the stricter limit.
-    const dx = lineEnd.x - shoulder.x;
-    const lineY = dx === 0
-      ? (shoulder.y + lineEnd.y) / 2
-      : shoulder.y + ((lineEnd.y - shoulder.y) * (hip.x - shoulder.x)) / dx;
-    const sagging = hip.y > lineY;
-    const limit = !useAnkle
-      ? THRESHOLDS.pushup.hipMin
-      : sagging ? THRESHOLDS.pushup.sagMin : THRESHOLDS.pushup.pikeMin;
-    if (hipAngle < limit) {
+    if (!line.ok) {
       isPostureCorrect = false;
-      warning = sagging ? 'Don\'t sag your hips! 🧘' : 'Hips too high! ⚠️';
+      warning = line.sagging ? 'Don\'t sag your hips! 🧘' : 'Hips too high! ⚠️';
       // Both hips go red (whichever side was scored): it is one body line.
       if (checkedJoints.leftHip) checkedJoints.leftHip.correct = false;
       if (checkedJoints.rightHip) checkedJoints.rightHip.correct = false;
@@ -511,7 +634,554 @@ export const PostureEngine = {
     );
 
     return { joints: checkedJoints, isPostureCorrect, warning, isRepCompleted, nextState: { ...nextState, streak, misses: 0 } };
+  },
+
+  /**
+   * Scores one frame of any exercise in the catalogue (constants/exercises), by name.
+   * An exercise without rules is shown but not scored.
+   */
+  evaluate(exercise, joints, prevState, now = Date.now()) {
+    const method = EVALUATORS[exercise];
+    if (!method) {
+      return { joints, isPostureCorrect: true, warning: '', isRepCompleted: false, isTracking: true, nextState: prevState };
+    }
+    return this[method](joints, prevState, now);
+  },
+
+  /**
+   * Lunges, side view. Both knees bend in a lunge, so the rep follows whichever is bent more.
+   * Faults: leaning the chest forward, and the front shin tipping far over the toes.
+   */
+  evaluateLunge(joints, prevState, now = Date.now()) {
+    if (isFacingCamera(joints)) return turnSideways(joints, prevState);
+    const T = THRESHOLDS.lunge;
+
+    const top = sideWith(joints, ['shoulder', 'hip']);
+    const torso = top ? limb(joints, top) : null;
+    const legs = SIDES.map(side => {
+      const { hip, knee, ankle } = limb(joints, side);
+      if (!hip || !knee) return null;
+      const thigh = dist(hip, knee);
+      // The back leg's shin lies almost flat, so "ankle below the knee" (the squat's test for
+      // a real ankle) does not hold here; a lost ankle is told by its length instead.
+      // A planted foot also does not teleport: live, the front ankle landmark drifted
+      // 30 -> 111 -> 190px over two frames mid-rep, tilting the "shin" to 60-85 deg and
+      // raising a false "knee too far forward" that also blocked the rep. An ankle far from
+      // where it was last trusted is not used -- unless it stays there for a few frames,
+      // which is a real step (see `trustedAnkles` below).
+      const anchor = prevState?.ankles?.[side];
+      const moved = !!ankle && !!anchor && dist(ankle, anchor) > T.ankleJump * thigh;
+      const settled = moved && (prevState?.ankleMoves?.[side] || 0) + 1 >= T.ankleSettleFrames;
+      const realAnkle =
+        !!ankle && (!moved || settled) && similarLength(thigh, dist(knee, ankle), GUARDS.maxLimbRatio);
+      return {
+        side,
+        hip,
+        knee,
+        thigh,
+        ankle: realAnkle ? ankle : null,
+        angle: this.calculateAngle(hip, knee, realAnkle ? ankle : shinFoot(hip, knee)),
+        shinLean: realAnkle ? fromVertical(knee, ankle) : null,
+        moved,
+      };
+    }).filter(Boolean);
+    // Where each ankle was last trusted, and for how many frames it has been away from there.
+    const ankles = { ...prevState?.ankles };
+    const ankleMoves = { ...prevState?.ankleMoves };
+    for (const side of SIDES) {
+      const leg = legs.find(l => l.side === side);
+      if (leg?.ankle) {
+        ankles[side] = { x: leg.ankle.x, y: leg.ankle.y };
+        ankleMoves[side] = 0;
+      } else if (leg?.moved) {
+        ankleMoves[side] = (ankleMoves[side] || 0) + 1;
+      }
+    }
+
+    const plausible =
+      !!torso &&
+      legs.length > 0 &&
+      torso.shoulder.y < torso.hip.y &&
+      // knees below the hips -- the front thigh may come level with the hip at the bottom
+      legs.every(l => l.knee.y > l.hip.y - 0.3 * dist(l.hip, l.knee)) &&
+      similarLength(dist(torso.shoulder, torso.hip), dist(legs[0].hip, legs[0].knee), GUARDS.maxTorsoRatio);
+    const gate = gateBody(joints, prevState, plausible, 'Position yourself clearly in frame');
+    if (gate.early) return { ...gate.early, nextState: { ...gate.early.nextState, ankles, ankleMoves } };
+
+    const bent = Math.min(...legs.map(l => l.angle));
+    const checked = JSON.parse(JSON.stringify(joints));
+    let ok = true;
+    let warning = '';
+
+    // A lunge is a split stance: one foot well in front of the other. Bending both knees
+    // with the feet together is a squat -- live, one was counted as a lunge. Seen side-on
+    // the feet are then a thigh's length or more apart (live lunges: ~280px apart with a
+    // ~170px thigh; squats: 10-40px). When an ankle is not visible this frame, the last
+    // known stance is kept.
+    const withAnkle = legs.filter(l => l.ankle);
+    const split =
+      withAnkle.length === 2
+        ? Math.abs(withAnkle[0].ankle.x - withAnkle[1].ankle.x) >= T.stanceMin * ((legs[0].thigh + legs[1].thigh) / 2)
+        : !!prevState?.split;
+    if (!split && bent <= T.upAt - 35) {
+      ok = false;
+      warning = 'Step one foot forward into a lunge 🦵';
+      markWrong(checked, ['leftAnkle', 'rightAnkle']);
+    }
+
+    if (fromVertical(torso.shoulder, torso.hip) > T.torsoMax) {
+      ok = false;
+      warning = warning || 'Keep your chest up! 🧍';
+      markWrong(checked, [`${top}Shoulder`, `${top}Hip`]);
+    }
+    // The front leg is the one whose shin stands closer to upright (the back shin lies
+    // almost flat). That needs both shins: with one, the back leg's flat shin was judged as
+    // a front knee "too far forward" (live, while the user was getting into position).
+    // Only judged while actually lunging.
+    const withShin = legs.filter(l => l.shinLean !== null);
+    const front = withShin.length === 2 ? withShin.reduce((a, b) => (a.shinLean <= b.shinLean ? a : b)) : null;
+    if (front && bent <= T.upAt - 35 && front.shinLean > T.kneeForwardMax) {
+      ok = false;
+      warning = warning || 'Front knee too far forward! Take a longer step. ⚠️';
+      markWrong(checked, [`${front.side}Knee`, `${front.side}Ankle`]);
+    }
+
+    const phase = advancePhase(
+      prevState,
+      {
+        upPhase: 'UP',
+        downPhase: 'DOWN',
+        inDown: bent <= T.downAt && ok,
+        inUp: legs.every(l => l.angle >= T.upAt),
+        // At the phone's ~5fps the bottom of a brisk lunge lasts only 2-3 frames.
+        confirmFrames: GUARDS.pushupConfirmFrames,
+      },
+      now
+    );
+    return scored(checked, ok, warning, phase, gate.streak, { ankles, ankleMoves, split });
+  },
+
+  /**
+   * Romanian deadlifts, side view: a hip hinge. The rep follows the hip angle; the knees must
+   * stay nearly straight (bending them is a squat) and the trunk must not drop past flat.
+   */
+  evaluateRomanianDeadlift(joints, prevState, now = Date.now()) {
+    if (isFacingCamera(joints)) return turnSideways(joints, prevState);
+    const T = THRESHOLDS.rdl;
+
+    const side = sideWith(joints, ['shoulder', 'hip', 'knee']);
+    const p = side ? limb(joints, side) : null;
+    const realAnkle = !!p?.ankle && p.ankle.y > p.knee.y;
+    const foot = p ? (realAnkle ? p.ankle : shinFoot(p.hip, p.knee)) : null;
+    const plausible =
+      !!p &&
+      p.knee.y > p.hip.y &&
+      similarLength(dist(p.shoulder, p.hip), dist(p.hip, p.knee), GUARDS.maxTorsoRatio) &&
+      similarLength(dist(p.hip, p.knee), dist(p.knee, foot), GUARDS.maxLimbRatio);
+    if (!plausible) {
+      const hidden = rdlWithLegsHidden(joints, prevState, now);
+      if (hidden) return hidden;
+    }
+    const gate = gateBody(joints, prevState, plausible, 'Position yourself clearly in frame');
+    if (gate.early) return gate.early;
+
+    const hipAngle = this.calculateAngle(p.shoulder, p.hip, p.knee);
+    const checked = JSON.parse(JSON.stringify(joints));
+    let ok = true;
+    let warning = '';
+
+    if (fromVertical(p.shoulder, p.hip) > T.lowestTorso) {
+      ok = false;
+      warning = 'Too low! Stop when your back is flat. ⚠️';
+      markWrong(checked, [`${side}Shoulder`, `${side}Hip`]);
+    }
+    // Knee bend is judged on a real ankle only, and only while hinging.
+    if (realAnkle && hipAngle < T.standAt && this.calculateAngle(p.hip, p.knee, p.ankle) < T.kneeMin) {
+      ok = false;
+      warning = warning || "Push your hips back, don't squat it! 🍑";
+      markWrong(checked, [`${side}Knee`]);
+    }
+
+    const phase = advancePhase(
+      prevState,
+      { upPhase: 'UP', downPhase: 'DOWN', inDown: hipAngle <= T.hingeAt && ok, inUp: hipAngle >= T.standAt },
+      now
+    );
+    // The trunk length is remembered for rdlWithLegsHidden.
+    return scored(checked, ok, warning, phase, gate.streak, { torsoLen: dist(p.shoulder, p.hip) });
+  },
+
+  /**
+   * Bent-over rows, side view. The rep follows the elbow; rowing with the trunk upright is
+   * the fault (it turns into a shrug), judged while the arm is pulling -- standing up between
+   * sets is not a fault.
+   */
+  evaluateRow(joints, prevState, now = Date.now()) {
+    if (isFacingCamera(joints)) return turnSideways(joints, prevState);
+    const T = THRESHOLDS.row;
+
+    const side = SIDES.find(s => {
+      const p = limb(joints, s);
+      return p.shoulder && p.elbow && p.wrist && p.hip &&
+        similarLength(dist(p.shoulder, p.elbow), dist(p.elbow, p.wrist), GUARDS.maxLimbRatio);
+    });
+    const p = side ? limb(joints, side) : null;
+    const plausible = !!p && dist(p.shoulder, p.hip) >= 2 * GUARDS.minSegmentPx && (!p.knee || p.knee.y > p.hip.y);
+    const gate = gateBody(joints, prevState, plausible, 'Position yourself clearly in frame');
+    if (gate.early) return gate.early;
+
+    const elbowAngle = armAngle(joints, side);
+    const checked = JSON.parse(JSON.stringify(joints));
+    let ok = true;
+    let warning = '';
+    if (elbowAngle < T.extendedAt && fromVertical(p.shoulder, p.hip) < T.torsoMin) {
+      ok = false;
+      warning = 'Lean forward from your hips! 🙇';
+      markWrong(checked, [`${side}Shoulder`, `${side}Hip`]);
+    }
+
+    const phase = advancePhase(
+      prevState,
+      { upPhase: 'EXTENDED', downPhase: 'PULLED', inDown: elbowAngle <= T.pulledAt && ok, inUp: elbowAngle >= T.extendedAt },
+      now
+    );
+    return scored(checked, ok, warning, phase, gate.streak);
+  },
+
+  /**
+   * Shoulder press, front view. A rep is hands at the shoulders -> arms locked out overhead ->
+   * back down. Fault: one arm pressing well ahead of the other.
+   */
+  evaluateShoulderPress(joints, prevState, now = Date.now()) {
+    const { leftShoulder: ls, rightShoulder: rs, leftHip: lh, rightHip: rh } = joints;
+    if (ls && rs && lh && rh && !isFacingCamera(joints)) return faceCamera(joints, prevState);
+    const T = THRESHOLDS.press;
+
+    const width = ls && rs ? dist(ls, rs) : 0;
+    const arms = SIDES.map(side => ({ side, ...limb(joints, side) })).filter(
+      a => a.shoulder && a.elbow && a.wrist &&
+        dist(a.shoulder, a.elbow) >= GUARDS.minSegmentPx / 2 &&
+        dist(a.elbow, a.wrist) >= GUARDS.minSegmentPx / 2
+    );
+    const plausible =
+      arms.length > 0 &&
+      width >= 2 * GUARDS.minSegmentPx &&
+      arms.every(a => dist(a.shoulder, a.elbow) <= GUARDS.maxLimbRatio * width);
+    const gate = gateBody(joints, prevState, plausible, 'Show your shoulders and arms clearly');
+    if (gate.early) return gate.early;
+
+    const angles = arms.map(a => this.calculateAngle(a.shoulder, a.elbow, a.wrist));
+    const racked = arms.every((a, i) => angles[i] <= T.downAt && a.wrist.y < a.elbow.y);
+    const locked = arms.every((a, i) => angles[i] >= T.upAt && a.wrist.y < a.shoulder.y);
+    const pressing = arms.some(a => a.wrist.y < a.shoulder.y);
+
+    const checked = JSON.parse(JSON.stringify(joints));
+    let ok = true;
+    if (arms.length === 2 && pressing && Math.abs(arms[0].wrist.y - arms[1].wrist.y) > T.unevenMax * width) {
+      ok = false;
+      markWrong(checked, ['leftElbow', 'leftWrist', 'rightElbow', 'rightWrist']);
+    }
+
+    const phase = advancePhase(
+      prevState,
+      { upPhase: 'RACKED', downPhase: 'LOCKED', inDown: locked && ok, inUp: racked },
+      now
+    );
+    return scored(checked, ok, 'Press both arms evenly! ⚖️', phase, gate.streak);
+  },
+
+  /**
+   * Lateral raises, front view. The rep follows how far the arms rise from the trunk.
+   * Faults: raising well above shoulder height, and bending the elbows a lot.
+   */
+  evaluateLateralRaise(joints, prevState, now = Date.now()) {
+    const { leftShoulder: ls, rightShoulder: rs, leftHip: lh, rightHip: rh } = joints;
+    const torsoSeen = !!(ls && rs && lh && rh);
+    if (torsoSeen && !isFacingCamera(joints)) return faceCamera(joints, prevState);
+    const T = THRESHOLDS.lateral;
+
+    const arms = SIDES.map(side => ({ side, ...limb(joints, side) })).filter(
+      a => a.shoulder && a.elbow && a.hip && dist(a.shoulder, a.elbow) >= GUARDS.minSegmentPx / 2
+    );
+    const plausible =
+      torsoSeen &&
+      arms.length > 0 &&
+      arms.every(a => a.hip.y > a.shoulder.y && dist(a.shoulder, a.elbow) <= dist(a.shoulder, a.hip) * 1.2);
+    const gate = gateBody(joints, prevState, plausible, 'Show your upper body clearly');
+    if (gate.early) return gate.early;
+
+    const raise = arms.map(a => this.calculateAngle(a.hip, a.shoulder, a.elbow));
+    const checked = JSON.parse(JSON.stringify(joints));
+    let ok = true;
+    let warning = '';
+    arms.forEach((a, i) => {
+      if (raise[i] > T.tooHigh) {
+        ok = false;
+        warning = warning || 'Stop at shoulder height! ✋';
+        markWrong(checked, [`${a.side}Elbow`, `${a.side}Wrist`]);
+      } else if (a.wrist && raise[i] >= 45 && this.calculateAngle(a.shoulder, a.elbow, a.wrist) < T.elbowMin) {
+        ok = false;
+        warning = warning || 'Keep your arms almost straight! 💪';
+        markWrong(checked, [`${a.side}Elbow`]);
+      }
+    });
+
+    const highest = Math.max(...raise);
+    const phase = advancePhase(
+      prevState,
+      { upPhase: 'LOWERED', downPhase: 'RAISED', inDown: highest >= T.upAt && ok, inUp: highest <= T.downAt },
+      now
+    );
+    return scored(checked, ok, warning, phase, gate.streak);
+  },
+
+  /**
+   * Jumping jacks, front view. A rep is arms overhead with feet wide, then back to arms down.
+   * Fault: arms going all the way up while the feet stay together (a half jack).
+   */
+  evaluateJumpingJack(joints, prevState, now = Date.now()) {
+    const L = limb(joints, 'left');
+    const R = limb(joints, 'right');
+    const complete = ['shoulder', 'hip', 'wrist', 'ankle'].every(n => L[n] && R[n]);
+    if (complete && !isFacingCamera(joints)) return faceCamera(joints, prevState);
+    const T = THRESHOLDS.jacks;
+
+    const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    const trunk = complete ? dist(mid(L.shoulder, R.shoulder), mid(L.hip, R.hip)) : 0;
+    const hipWidth = complete ? dist(L.hip, R.hip) : 0;
+    const plausible =
+      complete &&
+      trunk >= 2 * GUARDS.minSegmentPx &&
+      hipWidth >= GUARDS.minSegmentPx / 2 &&
+      L.shoulder.y < L.hip.y && R.shoulder.y < R.hip.y &&
+      L.ankle.y > L.hip.y && R.ankle.y > R.hip.y;
+    const gate = gateBody(joints, prevState, plausible, 'Step back so your whole body is in frame');
+    if (gate.early) return gate.early;
+
+    const spread = dist(L.ankle, R.ankle) / hipWidth;
+    const armsUp = L.wrist.y < L.shoulder.y && R.wrist.y < R.shoulder.y;
+    const armsDown = L.wrist.y > L.shoulder.y + 0.3 * trunk && R.wrist.y > R.shoulder.y + 0.3 * trunk;
+    // Only fully overhead counts for the fault: on the way up the feet may still be landing.
+    const overhead = joints.nose ? L.wrist.y < joints.nose.y && R.wrist.y < joints.nose.y : armsUp;
+
+    const checked = JSON.parse(JSON.stringify(joints));
+    let ok = true;
+    if (overhead && spread < T.closedFeet) {
+      ok = false;
+      markWrong(checked, ['leftAnkle', 'rightAnkle']);
+    }
+
+    const phase = advancePhase(
+      prevState,
+      {
+        upPhase: 'CLOSED',
+        downPhase: 'OPEN',
+        inDown: armsUp && spread >= T.openFeet,
+        inUp: armsDown,
+        // Jacks are quick: about a rep a second, each position lasting only a few frames.
+        confirmFrames: GUARDS.pushupConfirmFrames,
+        minRepMs: 450,
+      },
+      now
+    );
+    return scored(checked, ok, 'Jump your feet out wide! ⭐', phase, gate.streak);
+  },
+
+  /**
+   * Plank, side view lying: a timed hold. The body line uses the pushup's straight-body check,
+   * and the counter is whole seconds held with good form (isRepCompleted fires once per
+   * second), so time spent sagging or piked does not count.
+   */
+  evaluatePlank(joints, prevState, now = Date.now()) {
+    if (isFacingCamera(joints)) return turnSideways(joints, prevState);
+
+    const side = SIDES.find(s => {
+      const p = limb(joints, s);
+      const end = p.ankle || p.knee;
+      return p.shoulder && p.hip && p.knee && end &&
+        similarLength(dist(p.shoulder, p.hip), dist(p.hip, p.knee), GUARDS.maxTorsoRatio) &&
+        // body line closer to horizontal than vertical
+        Math.abs(p.shoulder.x - end.x) > 1.2 * Math.abs(p.shoulder.y - end.y);
+    });
+    const gate = gateBody(joints, prevState, !!side, 'Get into a plank position');
+    if (gate.early) return gate.early;
+
+    const line = bodyLine(joints, side, THRESHOLDS.plank);
+    const checked = JSON.parse(JSON.stringify(joints));
+    if (!line.ok) markWrong(checked, ['leftHip', 'rightHip']);
+
+    // Time since the previous scored frame, capped so a stall cannot add a burst of seconds.
+    const before = prevState?.heldMs || 0;
+    const gained = line.ok && prevState?.lastAt ? Math.min(now - prevState.lastAt, 1000) : 0;
+    const heldMs = before + gained;
+    return {
+      joints: checked,
+      isPostureCorrect: line.ok,
+      warning: line.ok ? '' : line.sagging ? "Don't sag your hips! 🧘" : 'Hips too high! ⚠️',
+      isRepCompleted: Math.floor(heldMs / 1000) > Math.floor(before / 1000),
+      nextState: { ...prevState, pending: null, streak: gate.streak, misses: 0, heldMs, lastAt: now },
+    };
+  },
+
+  /**
+   * Glute bridges, lying on the back, side view. The rep follows hip extension: the hips rise
+   * from below the shoulder-knee line up to it. Faults: arching past straight, and feet too
+   * far from the hips at the top.
+   */
+  evaluateGluteBridge(joints, prevState, now = Date.now()) {
+    if (isFacingCamera(joints)) return turnSideways(joints, prevState);
+    const T = THRESHOLDS.bridge;
+
+    const side = sideWith(joints, ['shoulder', 'hip', 'knee']);
+    const p = side ? limb(joints, side) : null;
+    const thigh = p ? dist(p.hip, p.knee) : 0;
+    const plausible =
+      !!p &&
+      similarLength(dist(p.shoulder, p.hip), thigh, GUARDS.maxTorsoRatio) &&
+      // lying: the shoulder-knee line is closer to horizontal than vertical...
+      Math.abs(p.shoulder.x - p.knee.x) > Math.abs(p.shoulder.y - p.knee.y) &&
+      // ...and the knees are up, not hanging below the hips as when standing
+      p.knee.y < p.hip.y + 0.3 * thigh;
+    const gate = gateBody(joints, prevState, plausible, 'Lie on your back with your knees bent');
+    if (gate.early) return gate.early;
+
+    // The angle is unsigned; a hip above the shoulder-knee line has gone past straight.
+    const angle = this.calculateAngle(p.shoulder, p.hip, p.knee);
+    const dx = p.knee.x - p.shoulder.x;
+    const lineY = dx === 0
+      ? (p.shoulder.y + p.knee.y) / 2
+      : p.shoulder.y + ((p.knee.y - p.shoulder.y) * (p.hip.x - p.shoulder.x)) / dx;
+    const extension = p.hip.y < lineY ? 360 - angle : angle;
+
+    const checked = JSON.parse(JSON.stringify(joints));
+    let ok = true;
+    let warning = '';
+    if (extension > T.archMax) {
+      ok = false;
+      warning = "Don't over-arch your lower back! ⚠️";
+      markWrong(checked, ['leftHip', 'rightHip']);
+    }
+    const realAnkle = !!p.ankle && p.ankle.y > p.knee.y;
+    if (realAnkle && extension >= T.topAt - 10 && this.calculateAngle(p.hip, p.knee, p.ankle) > T.kneeMax) {
+      ok = false;
+      warning = warning || 'Bring your feet closer to your hips 🦶';
+      markWrong(checked, [`${side}Knee`, `${side}Ankle`]);
+    }
+
+    const phase = advancePhase(
+      prevState,
+      { upPhase: 'LOWERED', downPhase: 'RAISED', inDown: extension >= T.topAt && ok, inUp: extension <= T.bottomAt },
+      now
+    );
+    return scored(checked, ok, warning, phase, gate.streak);
+  },
+
+  /**
+   * Sit-ups, lying on the back, side view. The rep follows the hip angle closing as the trunk
+   * comes up to the knees. Fault: straight legs (they pull on the lower back).
+   */
+  evaluateSitUp(joints, prevState, now = Date.now()) {
+    if (isFacingCamera(joints)) return turnSideways(joints, prevState);
+    const T = THRESHOLDS.situp;
+
+    const side = sideWith(joints, ['shoulder', 'hip', 'knee']);
+    const p = side ? limb(joints, side) : null;
+    const thigh = p ? dist(p.hip, p.knee) : 0;
+    const plausible =
+      !!p &&
+      similarLength(dist(p.shoulder, p.hip), thigh, GUARDS.maxTorsoRatio) &&
+      // not standing: a standing knee hangs a full thigh below the hip
+      p.knee.y - p.hip.y < 0.7 * thigh;
+    const gate = gateBody(joints, prevState, plausible, 'Lie on your back with your knees bent');
+    if (gate.early) return gate.early;
+
+    const hipAngle = this.calculateAngle(p.shoulder, p.hip, p.knee);
+    const checked = JSON.parse(JSON.stringify(joints));
+    let ok = true;
+    const realAnkle = !!p.ankle && dist(p.knee, p.ankle) >= GUARDS.minSegmentPx;
+    if (realAnkle && this.calculateAngle(p.hip, p.knee, p.ankle) > T.kneeMax) {
+      ok = false;
+      markWrong(checked, [`${side}Knee`, `${side}Ankle`]);
+    }
+
+    const phase = advancePhase(
+      prevState,
+      { upPhase: 'LYING', downPhase: 'SAT_UP', inDown: hipAngle <= T.upAt && ok, inUp: hipAngle >= T.downAt },
+      now
+    );
+    return scored(checked, ok, 'Keep your knees bent! 🦵', phase, gate.streak);
+  },
+};
+
+/** Exercise name (constants/exercises) -> its PostureEngine method. */
+const EVALUATORS = {
+  'Deep Squats': 'evaluateSquat',
+  'Bicep Curls': 'evaluateBicepCurl',
+  Pushups: 'evaluatePushup',
+  Lunges: 'evaluateLunge',
+  'Romanian Deadlifts': 'evaluateRomanianDeadlift',
+  'Bent-over Rows': 'evaluateRow',
+  'Shoulder Press': 'evaluateShoulderPress',
+  'Lateral Raises': 'evaluateLateralRaise',
+  'Jumping Jacks': 'evaluateJumpingJack',
+  Plank: 'evaluatePlank',
+  'Glute Bridges': 'evaluateGluteBridge',
+  'Sit-ups': 'evaluateSitUp',
+};
+
+/** Exercises with form rules; a catalogue entry missing here would be shown but never scored. */
+export const SUPPORTED_EXERCISES = Object.keys(EVALUATORS);
+
+/**
+ * Romanian deadlift with the legs hidden. Filmed side-on with a loaded barbell, the plates
+ * pass in front of the knees and shins at the bottom of every rep, and without a knee the
+ * hip angle cannot be measured. But in this lift the legs stay close to vertical, so the
+ * trunk's lean from vertical is ~180 minus the hip angle, and the rep can be followed from
+ * the shoulder and hip alone.
+ *
+ * Only for a body that was already tracked with its legs in view: the trunk must still be
+ * the same length as then (ML Kit's guess at a hidden body is not trusted otherwise). The
+ * knee-bend check is skipped -- there is no knee to judge. Returns null when not applicable.
+ */
+const rdlWithLegsHidden = (joints, prevState, now) => {
+  const T = THRESHOLDS.rdl;
+  const tracked = (prevState?.streak || 0) >= GUARDS.stableFrames && prevState?.torsoLen;
+  const side = sideWith(joints, ['shoulder', 'hip']);
+  if (!tracked || !side) return null;
+  const { shoulder, hip } = limb(joints, side);
+  const len = dist(shoulder, hip);
+  if (len < 0.6 * prevState.torsoLen || len > 1.5 * prevState.torsoLen) return null;
+
+  const lean = fromVertical(shoulder, hip);
+  const checked = JSON.parse(JSON.stringify(joints));
+  const ok = lean <= T.lowestTorso;
+  if (!ok) markWrong(checked, [`${side}Shoulder`, `${side}Hip`]);
+  const phase = advancePhase(
+    prevState,
+    { upPhase: 'UP', downPhase: 'DOWN', inDown: lean >= 180 - T.hingeAt && ok, inUp: lean <= 180 - T.standAt },
+    now
+  );
+  return scored(checked, ok, 'Too low! Stop when your back is flat. ⚠️', phase, prevState.streak, {
+    torsoLen: prevState.torsoLen,
+  });
+};
+
+const faceCamera = (joints, prevState) =>
+  notTracked(joints, { ...prevState, pending: null, streak: 0 }, FACE_CAMERA_WARNING);
+
+/**
+ * Elbow angle of a side-view arm, averaged with the other arm when that one also looks like an
+ * arm and the two agree (one arm alone is often half hidden; see the pushup).
+ */
+const armAngle = (joints, side) => {
+  const p = limb(joints, side);
+  const angle = PostureEngine.calculateAngle(p.shoulder, p.elbow, p.wrist);
+  const o = limb(joints, side === 'left' ? 'right' : 'left');
+  if (o.shoulder && o.elbow && o.wrist && similarLength(dist(o.shoulder, o.elbow), dist(o.elbow, o.wrist), GUARDS.maxLimbRatio)) {
+    const other = PostureEngine.calculateAngle(o.shoulder, o.elbow, o.wrist);
+    if (Math.abs(other - angle) <= GUARDS.maxArmDisagree) return (angle + other) / 2;
   }
+  return angle;
 };
 
 /**

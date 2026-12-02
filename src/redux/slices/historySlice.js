@@ -2,6 +2,9 @@ import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import { SupabaseService } from '../../api/supabase';
 import { LocalStorage } from '../../utils/storage';
 import { isCloudUser } from '../../utils/user';
+import { isOnline } from '../../utils/network';
+
+const OFFLINE = 'No internet connection. Workouts stay on this device until you are back online.';
 
 /**
  * Combines the device's logs with the cloud copy for one user.
@@ -63,10 +66,35 @@ export const syncPendingQueue = createAsyncThunk(
       const mine = queue.filter(log => log.userId === userId);
       if (mine.length === 0) return [];
 
-      await SupabaseService.uploadWorkoutLogs(userId, mine);
+      // Offline: don't even try. A request started with no connection could hang for
+      // minutes on Android, and while it hung it blocked the automatic sync that runs when
+      // the connection comes back (measured: ~3 minutes before the workout reached the cloud).
+      if (!(await isOnline())) throw new Error(OFFLINE);
+
+      let uploaded = mine;
+      try {
+        await SupabaseService.uploadWorkoutLogs(userId, mine);
+      } catch (e) {
+        // The batch is all-or-nothing. If the database refused it (an error with a Postgres
+        // code, e.g. a check constraint) rather than the network failing, one bad row would
+        // otherwise hold every other workout back forever -- seen live: the table only allowed
+        // the first three exercise names, and one queued "Lunges" blocked everything. Retry
+        // row by row so the acceptable ones still reach the cloud; the rest stay queued.
+        if (!e?.code) throw e;
+        uploaded = [];
+        for (const log of mine) {
+          try {
+            await SupabaseService.uploadWorkoutLogs(userId, [log]);
+            uploaded.push(log);
+          } catch (rowError) {
+            console.warn(`Cloud rejected the ${log.exerciseName} workout, kept on this device:`, rowError.message);
+          }
+        }
+        if (uploaded.length === 0) throw e;
+      }
 
       // Re-read the queue: logs added while the upload was running must survive.
-      const syncedIds = mine.map(log => log.id);
+      const syncedIds = uploaded.map(log => log.id);
       const remaining = (await LocalStorage.getSyncQueue()).filter(log => !syncedIds.includes(log.id));
       await LocalStorage.saveSyncQueue(remaining);
 
@@ -76,7 +104,8 @@ export const syncPendingQueue = createAsyncThunk(
       );
       return syncedIds;
     } catch (e) {
-      console.warn('Sync failed, items will remain in the offline queue:', e.message);
+      // Being offline is the normal case this queue exists for, not something to warn about.
+      if (e.message !== OFFLINE) console.warn('Sync failed, items will remain in the offline queue:', e.message);
       return rejectWithValue(e.message);
     } finally {
       syncInFlight = false;

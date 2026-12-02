@@ -19,7 +19,7 @@ export interface PoseResult {
   landmarks: PoseLandmark[];
 }
 
-export interface PoseLandmarker extends HybridObject<{ android: 'kotlin' }> {
+export interface PoseLandmarker extends HybridObject<{ android: 'kotlin'; ios: 'swift' }> {
   /** Runs ML Kit pose detection synchronously on one camera frame. */
   detect(frame: Frame): PoseResult;
 }

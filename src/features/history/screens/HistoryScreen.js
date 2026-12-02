@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useHistory } from '../hooks/useHistory';
 import Button from '../../../components/Button';
 import { styles } from '../styles/history.styles';
+import { repUnit } from '../../../constants/exercises';
 
 const HistoryScreen = () => {
   const { goBack, logs, isSyncing, isLoading, canSync, handleSync, handleClear } = useHistory();
@@ -34,7 +35,7 @@ const HistoryScreen = () => {
         <View style={styles.statsRow}>
           <View style={styles.statCol}>
             <Text style={styles.statVal}>{item.reps}</Text>
-            <Text style={styles.statLbl}>Reps</Text>
+            <Text style={styles.statLbl}>{repUnit(item.exerciseName)}</Text>
           </View>
           <View style={styles.statCol}>
             <Text style={styles.statVal}>{Math.floor(item.duration / 60)}m {item.duration % 60}s</Text>

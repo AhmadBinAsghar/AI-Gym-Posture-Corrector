@@ -1,13 +1,22 @@
 {
   "name": "react-native-pose-landmarker",
   "version": "0.1.0",
-  "description": "ML Kit pose detection for react-native-vision-camera v5 frames (Android, Nitro).",
+  "description": "ML Kit pose detection for react-native-vision-camera v5 frames (Android and iOS, Nitro).",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "react-native": "src/index.ts",
   "source": "src/index.ts",
-  "files": ["src", "android", "nitrogen", "nitro.json"],
-  "scripts": { "specs": "nitrogen" },
+  "files": [
+    "src",
+    "android",
+    "ios",
+    "nitrogen",
+    "nitro.json",
+    "PoseLandmarker.podspec"
+  ],
+  "scripts": {
+    "specs": "nitrogen"
+  },
   "peerDependencies": {
     "react": "*",
     "react-native": "*",
