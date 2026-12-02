@@ -3,7 +3,7 @@ import TestRenderer, { act } from 'react-test-renderer';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import auth, { logout } from '../src/redux/slices/authSlice';
-import exercise, { startWorkout, updateSkeleton, stopWorkout } from '../src/redux/slices/exerciseSlice';
+import exercise, { startWorkout, updateSkeleton, recordMistake, stopWorkout } from '../src/redux/slices/exerciseSlice';
 import history, { addWorkoutLog, loadLocalHistory } from '../src/redux/slices/historySlice';
 import { useLogin } from '../src/features/auth/login/hooks/useLogin';
 import { useDashboard } from '../src/features/dashboard/hooks/useDashboard';
@@ -102,11 +102,13 @@ describe('guest offline sandbox', () => {
     store.dispatch(startWorkout('Pushups'));
     for (let i = 0; i < 4; i++) {
       store.dispatch(updateSkeleton({ joints: {}, isPostureCorrect: i !== 1, warning: '', isRepCompleted: i === 3 }));
+      // The camera records a mistake when a form warning appears (useCamera.showWarning).
+      if (i === 1) store.dispatch(recordMistake());
     }
     store.dispatch(stopWorkout());
     const w = store.getState().exercise;
     expect(w.reps).toBe(1);
-    expect(w.accuracyScore).toBe(75);
+    expect(w.accuracyScore).toBe(50); // 1 good rep out of 2 attempts
 
     await store.dispatch(
       addWorkoutLog({

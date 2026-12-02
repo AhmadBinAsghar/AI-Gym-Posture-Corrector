@@ -1,5 +1,5 @@
 import { createSlice } from '@reduxjs/toolkit';
-import { exerciseByName } from '../../constants/exercises';
+import { exerciseByName, isHoldExercise } from '../../constants/exercises';
 
 const initialState = {
   activeExercise: null, // an exercise name from constants/exercises, or null
@@ -17,7 +17,8 @@ const initialState = {
   // High-performance state tracking
   totalFrames: 0,
   correctFrames: 0,
-  accuracyScore: 100, // percentage (correctFrames / totalFrames)
+  mistakes: 0, // form warnings shown during the workout (see recordMistake)
+  accuracyScore: 100, // percentage, see accuracyOf
   
   // Active coordinate state for Skia canvas (simulated/live skeleton)
   joints: {
@@ -37,6 +38,22 @@ const initialState = {
   }
 };
 
+/**
+ * Form accuracy, as a user reads it: "how many of my reps did I do right".
+ *  - Rep exercises: good reps / (good reps + mistakes), where a mistake is each time a form
+ *    warning appeared on screen. It used to be the share of tracked camera frames with correct
+ *    form, so two wrong jumps among ten good jacks -- each wrong on about one frame out of
+ *    hundreds -- still read 100%.
+ *  - Timed holds (plank) have no reps: there it is the share of tracked time held in good form.
+ */
+const accuracyOf = state => {
+  if (isHoldExercise(state.activeExercise)) {
+    return state.totalFrames ? Math.round((state.correctFrames / state.totalFrames) * 100) : 100;
+  }
+  const attempts = state.reps + state.mistakes;
+  return attempts ? Math.round((state.reps / attempts) * 100) : 100;
+};
+
 const exerciseSlice = createSlice({
   name: 'exercise',
   initialState,
@@ -52,6 +69,7 @@ const exerciseSlice = createSlice({
       state.postureWarning = '';
       state.totalFrames = 0;
       state.correctFrames = 0;
+      state.mistakes = 0;
       state.accuracyScore = 100;
     },
     
@@ -86,16 +104,22 @@ const exerciseSlice = createSlice({
       state.isPostureCorrect = isPostureCorrect;
       // Calibration frames use simulated joints: show feedback but never score them.
       if (isCalibration) return;
-      // Update accuracy percentage over time
       state.totalFrames += 1;
       if (isPostureCorrect) {
         state.correctFrames += 1;
       }
-      state.accuracyScore = Math.round((state.correctFrames / state.totalFrames) * 100);
-      
       if (isRepCompleted) {
         state.reps += 1;
       }
+      state.accuracyScore = accuracyOf(state);
+    },
+
+    // A form warning has just appeared on screen: one mistake (see accuracyOf). Called once per
+    // warning shown, not per frame, so a fault held for a few seconds counts once.
+    recordMistake: (state) => {
+      if (!state.isRecording) return;
+      state.mistakes += 1;
+      state.accuracyScore = accuracyOf(state);
     },
     
     // Lets the smoothing timer update the banner when no new camera frame arrives.
@@ -116,6 +140,7 @@ export const {
   incrementDuration,
   updateSkeleton,
   setPostureWarning,
+  recordMistake,
   stopWorkout,
   resetWorkoutState,
 } = exerciseSlice.actions;

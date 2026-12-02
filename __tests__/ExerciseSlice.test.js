@@ -2,6 +2,7 @@ import reducer, {
   startWorkout,
   updateSkeleton,
   setPostureWarning,
+  recordMistake,
   incrementDuration,
   stopWorkout,
 } from '../src/redux/slices/exerciseSlice';
@@ -18,14 +19,41 @@ const frame = (over = {}) => ({
 describe('exerciseSlice', () => {
   const started = () => reducer(undefined, startWorkout('Deep Squats'));
 
-  test('scores accuracy from tracked frames and counts reps', () => {
+  test('counts reps from tracked frames', () => {
     let s = started();
     s = reducer(s, updateSkeleton(frame()));
     s = reducer(s, updateSkeleton(frame({ isPostureCorrect: false, warning: 'x' })));
     s = reducer(s, updateSkeleton(frame({ isRepCompleted: true })));
     expect(s.totalFrames).toBe(3);
-    expect(s.accuracyScore).toBe(67);
     expect(s.reps).toBe(1);
+  });
+
+  test('accuracy is good reps out of all attempts, a shown form warning being a mistake', () => {
+    let s = started();
+    expect(s.accuracyScore).toBe(100); // nothing done yet
+    for (let i = 0; i < 10; i++) s = reducer(s, updateSkeleton(frame({ isRepCompleted: true })));
+    expect(s.accuracyScore).toBe(100);
+    // Live: 10 good jacks and 2 jumps with the feet together read 100% under the old per-frame
+    // score; per attempt it is 10 / 12.
+    s = reducer(s, recordMistake());
+    s = reducer(s, recordMistake());
+    expect(s.mistakes).toBe(2);
+    expect(s.accuracyScore).toBe(83);
+  });
+
+  test('a timed hold (plank) scores the share of time held in good form', () => {
+    let s = reducer(undefined, startWorkout('Plank'));
+    s = reducer(s, updateSkeleton(frame()));
+    s = reducer(s, updateSkeleton(frame()));
+    s = reducer(s, updateSkeleton(frame()));
+    s = reducer(s, updateSkeleton(frame({ isPostureCorrect: false, warning: 'sag' })));
+    expect(s.accuracyScore).toBe(75);
+  });
+
+  test('mistakes are not recorded once the workout has stopped', () => {
+    let s = reducer(started(), stopWorkout());
+    s = reducer(s, recordMistake());
+    expect(s.mistakes).toBe(0);
   });
 
   test('frames with nobody in view are not scored', () => {

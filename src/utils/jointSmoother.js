@@ -17,10 +17,23 @@ const DEFAULTS = {
   minCutoff: 1.0, // Hz: smoothing for a joint at rest; lower = steadier but laggier
   // How quickly the cutoff opens up with speed (px/s). Higher let the jitter itself (~150px/s
   // of frame-to-frame noise) count as motion and pass straight through.
-  beta: 0.01,
-  dCutoff: 1.0, // Hz: smoothing of the speed estimate itself
+  // Replayed on recorded jumping jacks and lunges (12-02): 0.01 with a 1 Hz speed estimate
+  // left a fast-moving joint ~28px behind the body (the skeleton felt laggy in jacks); the
+  // speed estimate only caught up after the limb had already moved. 0.02 with a 3 Hz speed
+  // estimate cuts that to ~12px, while shiver at rest went from 66% to 70% of the raw
+  // landmark jitter (0.03 -> 9px but 72%). See __tests__/JointSmoother.test.js.
+  beta: 0.02,
+  dCutoff: 3.0, // Hz: smoothing of the speed estimate itself
   resetAfterMs: 400, // a joint unseen for this long starts afresh instead of gliding back
 };
+
+// For joints that should stay still during an exercise (the legs in a crunch, the feet in a
+// bridge). There, ML Kit's jitter is as fast as real movement, so the speed-adaptive filter
+// above lets it through: live (12-03) lying still for a crunch, the knees and feet jumped
+// 13-23px per logged frame (up to 50-60) while the shoulders moved 5px, and the drawn legs
+// shook. Replayed on that session this cuts the leg shiver to ~35% of raw (default: ~72%);
+// the cost is a short lag (~0.5s) when those joints really do move, e.g. sliding the feet out.
+const STEADY = { minCutoff: 0.3, beta: 0.002 };
 
 const alpha = (cutoffHz, dtSec) => {
   const tau = 1 / (2 * Math.PI * cutoffHz);
@@ -46,8 +59,14 @@ const createAxisFilter = opts => {
   };
 };
 
-export const createJointSmoother = (options = {}) => {
+/**
+ * steadyJoints: joint-name endings (e.g. 'Knee', 'Ankle') smoothed with the STEADY settings,
+ * for joints the exercise keeps still. Every other joint uses `options` over the defaults.
+ */
+export const createJointSmoother = (options = {}, steadyJoints = []) => {
   const opts = { ...DEFAULTS, ...options };
+  const steadyOpts = { ...opts, ...STEADY };
+  const isSteady = name => steadyJoints.some(end => name.toLowerCase().endsWith(end.toLowerCase()));
   const filters = {};
 
   return {
@@ -61,7 +80,10 @@ export const createJointSmoother = (options = {}) => {
           out[name] = j;
           continue;
         }
-        if (!filters[name]) filters[name] = { x: createAxisFilter(opts), y: createAxisFilter(opts) };
+        if (!filters[name]) {
+          const o = isSteady(name) ? steadyOpts : opts;
+          filters[name] = { x: createAxisFilter(o), y: createAxisFilter(o) };
+        }
         out[name] = { ...j, x: filters[name].x.filter(j.x, tMs), y: filters[name].y.filter(j.y, tMs) };
       }
       return out;

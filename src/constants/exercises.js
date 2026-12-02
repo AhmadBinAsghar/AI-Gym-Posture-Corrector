@@ -16,6 +16,8 @@
  *  guide       body outline on the camera: 'full' | 'upper' | 'lying'
  *  hold        a timed hold (plank): the counter is seconds held with good form, not reps
  *  burnRate    estimated kcal per active second
+ *  steadyJoints joints this exercise keeps still (name endings): drawn with extra smoothing,
+ *              as ML Kit jitters a lot on still legs seen side-on (utils/jointSmoother)
  */
 export const EXERCISES = [
   {
@@ -87,6 +89,7 @@ export const EXERCISES = [
   {
     id: 'bridge',
     name: 'Glute Bridges',
+    steadyJoints: ['Ankle', 'Heel', 'FootIndex'],
     category: 'Legs',
     target: 'Glutes & Hamstrings',
     duration: '3 Sets x 15 Reps',
@@ -103,7 +106,7 @@ export const EXERCISES = [
       'Lie on your back with your knees bent and feet flat, close to your hips.',
       'Rest your arms by your sides, palms down.',
       'Squeeze your glutes and lift your hips until shoulders, hips and knees form a line.',
-      'Do not arch your lower back at the top.',
+      'Keep your hips level - do not twist to one side or arch your lower back at the top.',
       'Lower your hips slowly back to the floor.',
     ],
   },
@@ -198,6 +201,7 @@ export const EXERCISES = [
   {
     id: 'pushups',
     name: 'Pushups',
+    steadyJoints: ['Ankle', 'Heel', 'FootIndex'],
     category: 'Upper Body',
     target: 'Chest, Shoulders & Triceps',
     duration: '3 Sets x 15 Reps',
@@ -221,6 +225,8 @@ export const EXERCISES = [
   {
     id: 'plank',
     name: 'Plank',
+    // a still hold: the whole body
+    steadyJoints: ['Shoulder', 'Elbow', 'Wrist', 'Hip', 'Knee', 'Ankle', 'Heel', 'FootIndex'],
     category: 'Core',
     target: 'Core, Shoulders & Glutes',
     duration: '3 Sets x 30-60 Seconds',
@@ -243,26 +249,28 @@ export const EXERCISES = [
     ],
   },
   {
-    id: 'situps',
-    name: 'Sit-ups',
+    id: 'crunches',
+    name: 'Crunches',
+    // the legs stay put; only the head and shoulders move
+    steadyJoints: ['Knee', 'Ankle', 'Heel', 'FootIndex'],
     category: 'Core',
-    target: 'Abs & Hip Flexors',
+    target: 'Upper Abs',
     duration: '3 Sets x 15 Reps',
     icon: '🔥',
     view: 'side',
     lying: true,
     guide: 'lying',
-    burnRate: 0.1,
+    burnRate: 0.08,
     hint: 'Lie on your back so your body fills the outline',
     intro:
-      'Sit-ups. Stand your phone sideways on the floor, a couple of meters to your side. Lie on your back with your knees bent, then sit up.',
+      'Crunches. Stand your phone sideways on the floor, a couple of meters to your side. Lie on your back with your knees bent, then lift your head and shoulders.',
     reminder: "I can't see you. Line your whole body up with the outline.",
     steps: [
-      'Lie on your back with your knees bent and feet flat on the floor.',
-      'Cross your arms on your chest or rest your hands lightly by your head.',
-      'Use your stomach muscles to sit up towards your knees.',
-      'Do not pull on your neck.',
-      'Lower your back down slowly.',
+      'Lie on your back with your knees bent and feet flat on the floor, close to your hips.',
+      'Cross your arms on your chest or rest your fingertips by your ears.',
+      'Tighten your stomach and lift your head and shoulder blades clearly off the floor.',
+      'Keep your lower back and hips on the floor - do not sit all the way up.',
+      'Lower your shoulders all the way back to the floor, then repeat.',
     ],
   },
   {

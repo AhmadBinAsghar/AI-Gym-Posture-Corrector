@@ -1,6 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { Modal, View, Text, TouchableOpacity, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
+import {
+  Modal,
+  View,
+  Text,
+  TouchableOpacity,
+  Pressable,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  useWindowDimensions,
+} from 'react-native';
 import { colors } from '../constants/colors';
+
+const BOTTOM_GAP = 12;
 
 /**
  * App-themed replacement for the system Alert.alert. The native dialog is a grey Material box
@@ -65,6 +77,7 @@ export const AppDialogHost = () => {
   // Short screens (landscape, small phones): tighter layout and the stat tiles in one row,
   // so the whole card usually fits without scrolling.
   const compact = height < 560;
+  const topGap = (StatusBar.currentHeight || 0) + 8;
 
   return (
     <Modal
@@ -75,20 +88,28 @@ export const AppDialogHost = () => {
       supportedOrientations={['portrait', 'landscape']}
       onRequestClose={onRequestClose}
     >
-      <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={onRequestClose}>
-        <TouchableOpacity
-          activeOpacity={1}
+      {/* The modal draws under the status bar; keep the card below it (in landscape the clock
+          and battery icons were drawn over the top of the card). */}
+      <View style={[styles.backdrop, { paddingTop: topGap, paddingBottom: BOTTOM_GAP }]}>
+        {/* Tapping the dim area closes the dialog (like Cancel). It is a layer BEHIND the card,
+            not the card's parent: a touchable parent took every touch on the card, so the
+            how-to steps could not be scrolled and the last ones stayed hidden behind the
+            button. */}
+        <Pressable style={StyleSheet.absoluteFill} onPress={onRequestClose} accessible={false} />
+        <View
           style={[
             styles.card,
             landscape && styles.cardLandscape,
             compact && landscape && styles.cardWide,
-            { maxHeight: height * 0.92 },
+            { maxHeight: height - topGap - BOTTOM_GAP },
           ]}
         >
           {/* Only the content scrolls; the buttons below always stay on screen. Before, a
-              tall summary in landscape pushed Save/Discard below the bottom edge. */}
+              tall summary in landscape pushed Save/Discard below the bottom edge. The scrollbar
+              stays visible so it is clear there is more to read. */}
           <ScrollView
             bounces={false}
+            persistentScrollbar
             style={styles.scroll}
             contentContainerStyle={[styles.content, compact && styles.contentCompact]}
           >
@@ -146,8 +167,8 @@ export const AppDialogHost = () => {
                 </TouchableOpacity>
               ))}
           </View>
-        </TouchableOpacity>
-      </TouchableOpacity>
+        </View>
+      </View>
     </Modal>
   );
 };

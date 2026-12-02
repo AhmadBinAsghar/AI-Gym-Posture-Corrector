@@ -41,17 +41,76 @@ export const THRESHOLDS = {
   // Lateral raise, front view: arm angle from the trunk (hip-shoulder-elbow).
   // tooHigh: well above shoulder height. elbowMin: arms stay nearly straight while raised.
   lateral: { upAt: 75, downAt: 30, tooHigh: 115, elbowMin: 130 },
-  // Jumping jacks, front view: ankle spread as a multiple of hip width.
-  jacks: { openFeet: 1.6, closedFeet: 1.25 },
+  // Jumping jacks, front view, in leg lengths (hip to ankle), which vary far less between body
+  // types than hip width. Live (12-02): feet together median 0.19 (p90 0.27), a full jack
+  // 0.8-1.6. footOut: each foot this far outside its own hip (a step moves only one foot).
+  // sureOpenFeet: wide enough for a single frame to count. Jump (for the fault): feet lifted
+  // jumpLift above the floor level of the last floorWindowMs, for 2+ frames and at most
+  // jumpMaxMs, landed below landedLift; the warning is held warnHoldMs.
+  jacks: {
+    openFeet: 0.45, closedFeet: 0.3, footOut: 0.12, sureOpenFeet: 0.6,
+    jumpLift: 0.3, landedLift: 0.15, jumpMaxMs: 600, floorWindowMs: 2000, warnHoldMs: 1500,
+    maxOpenMs: 1500, // feet apart longer than this before closing is a stance, not a jack
+    liftNearMs: 400, // a rep needs the feet off the floor (jumpLift) within this of the wide moment
+    settleFrames: 2, // feet-together frames needed after locking on before a jack can start
+  },
   // Plank, side view lying: the same straight-body limits as the pushup.
-  plank: { sagMin: 165, pikeMin: 155, hipMin: 150 },
+  // Live (12-03): good holds read 169-178 deg (shoulder-hip-ankle); a deliberate sag started
+  // at 169-171 (hips ~4-5% of body length low) and only reached 165 a second later, close to
+  // the floor -- warned too late. A forearm plank is low: hips resting fully on the floor bend
+  // the line only ~15 deg (live: 12-16 with the body "merged with the floor"), so the warning
+  // must come at about half of that: sagMin 173 (7 deg), cleared above sagClear (hysteresis),
+  // judged on the median of the last smoothFrames readings so one jumpy frame neither raises
+  // nor clears it. feetMissingMs: the sag cannot be judged without the ankles (the knee line
+  // misses it), so after this long without them the user is told to get the feet in frame.
+  plank: {
+    sagMin: 173, sagClear: 175, pikeMin: 155, pikeClear: 158, hipMin: 150, smoothFrames: 5,
+    feetMissingMs: 800,
+  },
   // Glute bridge, lying on the back: hip extension (shoulder-hip-knee, past 180 when the hips
   // rise above the shoulder-knee line). archMax: over-arching the lower back at the top.
   // kneeMax: feet too far from the hips (knee angle at the top). Lying flat with the knees up
   // reads ~135 (thighs ~45 deg off the floor), so "lowered" needs headroom above that.
-  bridge: { topAt: 160, bottomAt: 145, archMax: 195, kneeMax: 120 },
-  // Sit-up, lying on the back: hip angle (shoulder-hip-knee). kneeMax: knees kept bent.
-  situp: { upAt: 75, downAt: 115, kneeMax: 140 },
+  // minRise: the hips must lift this many thigh lengths above where they rested in the last
+  // restWindowMs (live real bridges: 0.4-0.55; legs sliding with the hips down: ~0).
+  // archMax/archHyst: over-arch from 188 (live normal bridges 177-184, arched 183-201), held
+  // until below archMax - archHyst. twistMax/twistHyst: left-right hip gap in thighs (live level
+  // 0.06-0.2, twisted 0.23-0.40), held until below twistMax - twistHyst.
+  bridge: {
+    topAt: 160, bottomAt: 145, archMax: 188, archHyst: 6, kneeMax: 120, minRise: 0.3, restWindowMs: 5000,
+    twistMax: 0.3, twistHyst: 0.08,
+  },
+  // Crunch, lying on the back, measured from the side. Lifts are in degrees above the user's own
+  // lying position (hip as pivot), mainly the HEAD (hip -> nose); see evaluateCrunch for why.
+  // Live (12-02): lying still the head read 0-9 deg; real crunches +12 to +36; the shoulders
+  // barely moved. upAt: a rep. partialAt: a lift this big that stops short of upAt gets
+  // "lift higher". downAt: back down. restBand: frames this close to lying feed the reference.
+  // shoulderMin: the shoulders must come up at least this much (not just the head nodding).
+  // tooHighAt / headTooHighAt: a sit-up, not a crunch. hipLiftMax: hips off the floor, in
+  // upper-body lengths. kneeMax/kneeHyst: knee opened past this = feet too far from the hips
+  // (live good set 31-60 deg, feet slid away 115-179), held until below kneeMax - kneeHyst.
+  // warnHoldMs: how long "lift higher" stays up. maxCurlMs: a "crunch" longer than this means
+  // the lying reference was wrong. headRestBand: a lying frame's head may be at most this far
+  // ABOVE the reference (half-up frames between back-to-back reps must not feed it). restMin:
+  // the reference always keeps this many latest lying frames, however old (see evaluateCrunch).
+  // Live (12-03): full crunches raised the head +25 to +50 deg and the shoulders +12 to +30;
+  // the small lifts the user did NOT want counted reached head +14/+15, shoulders +6 to +11.
+  // upAt 18 / shoulderMin 8 sit between. A sit-up start read shoulders +43 before tracking was
+  // lost, the biggest crunch +31: tooHighAt 40. Then (12-03, later) full crunches peaked at
+  // +13 to +19 while a sit-up read +29 to +39 just before tracking was lost: tooHighAt 28.
+  // One fixed line for everyone (12-03): a proper crunch lifts the shoulder blades off the floor
+  // (about 30 deg of upper-back curl, ACE/ACSM). The camera cannot see the shoulder blades;
+  // head +12 with the shoulders up +4 is that point as the side camera sees it: every real
+  // crunch recorded passed it, a head nod alone does not. Below it: "lift higher".
+  // kneeFrames: the knee is judged on the median of this many recent readings (the leg
+  // landmarks jitter; single frames at 123-127 deg gave false "knees bent" warnings). maxCurlMs: staying up longer than this is not
+  // one crunch (the user pulsed half-up for 20s) -- they must lie back down before the next.
+  crunch: {
+    upAt: 12, partialAt: 8, downAt: 6, shoulderDownAt: 4, restBand: 6, headRestBand: 4, shoulderMin: 4, tooHighAt: 28,
+    headTooHighAt: 55, hipLiftMax: 0.4, kneeMax: 120, kneeHyst: 10, warnHoldMs: 1500,
+    restWindowMs: 5000, restMin: 10, restHipBand: 0.2, maxCurlMs: 6000, partialFrames: 2, confirmFrames: 2,
+    kneeFrames: 5, headCarryMs: 400,
+  },
 };
 
 /**
@@ -67,6 +126,11 @@ export const GUARDS = {
   maxLimbRatio: 2.5, // thigh:shin and upper-arm:forearm lengths must be similar
   maxTorsoRatio: 3.5, // torso vs limb length must be human-like
   facingRatio: 0.65, // shoulder width / torso height above this = facing the camera (side view is ~0.1-0.4)
+  // Front-view exercises only ask the user to turn when the ratio is below this. 0.65 is for
+  // telling side-on from not side-on; facing the camera live (jumping jacks, 12-02) read 0.6-0.7
+  // with the arms down and 0.4-0.5 with them overhead (the shoulders lift and narrow), while
+  // side-on read 0.0-0.4. Using 0.65 rejected most frames and every arms-up frame.
+  frontFacingMin: 0.35,
   // Shoulder or hip moving more than this share of the trunk between two frames is a
   // different arm, not motion. Live: real motion peaked at ~0.17; ML Kit hopping between the
   // two arms of a seated user jumped 0.27-0.37 (and counted 6 phantom curls).
@@ -101,7 +165,7 @@ export const FACE_CAMERA_WARNING = 'Face the camera so I can see both arms';
  * lean and pushup sag cannot be judged from the front, so those exercises ask the user
  * to turn instead of scoring a misleading angle.
  */
-export const isFacingCamera = joints => {
+export const isFacingCamera = (joints, minRatio = GUARDS.facingRatio) => {
   const { leftShoulder: ls, rightShoulder: rs, leftHip: lh, rightHip: rh } = joints || {};
   if (!ls || !rs || !lh || !rh) return false;
   const width = dist(ls, rs);
@@ -109,7 +173,7 @@ export const isFacingCamera = joints => {
     { x: (ls.x + rs.x) / 2, y: (ls.y + rs.y) / 2 },
     { x: (lh.x + rh.x) / 2, y: (lh.y + rh.y) / 2 }
   );
-  return torso >= GUARDS.minSegmentPx && width / torso > GUARDS.facingRatio;
+  return torso >= GUARDS.minSegmentPx && width / torso > minRatio;
 };
 
 const turnSideways = (joints, prevState) => ({
@@ -190,7 +254,7 @@ const bodyLine = (joints, side, { sagMin, pikeMin, hipMin }) => {
     : shoulder.y + ((lineEnd.y - shoulder.y) * (hip.x - shoulder.x)) / dx;
   const sagging = hip.y > lineY;
   const limit = !useAnkle ? hipMin : sagging ? sagMin : pikeMin;
-  return { hipAngle, sagging, ok: hipAngle >= limit };
+  return { hipAngle, sagging, useAnkle, ok: hipAngle >= limit };
 };
 
 // ---- Shared by the newer exercises -------------------------------------------------------
@@ -854,7 +918,7 @@ export const PostureEngine = {
    */
   evaluateShoulderPress(joints, prevState, now = Date.now()) {
     const { leftShoulder: ls, rightShoulder: rs, leftHip: lh, rightHip: rh } = joints;
-    if (ls && rs && lh && rh && !isFacingCamera(joints)) return faceCamera(joints, prevState);
+    if (ls && rs && lh && rh && !isFacingCamera(joints, GUARDS.frontFacingMin)) return faceCamera(joints, prevState);
     const T = THRESHOLDS.press;
 
     const width = ls && rs ? dist(ls, rs) : 0;
@@ -897,7 +961,7 @@ export const PostureEngine = {
   evaluateLateralRaise(joints, prevState, now = Date.now()) {
     const { leftShoulder: ls, rightShoulder: rs, leftHip: lh, rightHip: rh } = joints;
     const torsoSeen = !!(ls && rs && lh && rh);
-    if (torsoSeen && !isFacingCamera(joints)) return faceCamera(joints, prevState);
+    if (torsoSeen && !isFacingCamera(joints, GUARDS.frontFacingMin)) return faceCamera(joints, prevState);
     const T = THRESHOLDS.lateral;
 
     const arms = SIDES.map(side => ({ side, ...limb(joints, side) })).filter(
@@ -936,15 +1000,29 @@ export const PostureEngine = {
   },
 
   /**
-   * Jumping jacks, front view. A rep is arms overhead with feet wide, then back to arms down.
-   * Fault: arms going all the way up while the feet stay together (a half jack).
+   * Jumping jacks, front view, judged on the LEGS. A rep is both feet jumping out wide and
+   * back together; the arms are free (and ML Kit cannot follow them at jack speed anyway).
+   * Fault: jumping with the feet staying together.
    */
   evaluateJumpingJack(joints, prevState, now = Date.now()) {
     const L = limb(joints, 'left');
     const R = limb(joints, 'right');
-    const complete = ['shoulder', 'hip', 'wrist', 'ankle'].every(n => L[n] && R[n]);
-    if (complete && !isFacingCamera(joints)) return faceCamera(joints, prevState);
+    const complete = ['shoulder', 'hip', 'ankle'].every(n => L[n] && R[n]);
+    // Facing is checked only while finding the user. At the top of every jack the arms swing
+    // up and lift the shoulders, which narrows them on camera (live: 0.18-0.37 for that one
+    // frame) -- exactly the frame where the feet are wide, so checking it there threw the
+    // jack away. Nobody turns sideways mid-set.
+    const tracked = (prevState?.streak || 0) >= GUARDS.stableFrames;
     const T = THRESHOLDS.jacks;
+    if (complete && !tracked && !isFacingCamera(joints, GUARDS.frontFacingMin)) {
+      // Still finding the user. A frame with the feet wide is mid-jack (shoulders narrowed by
+      // the arm swing), not a sideways body: skip it without restarting the lock-on count.
+      // Restarting there meant a user who started jumping before the app locked on was never
+      // picked up (live: jacks 2.2 legs wide ignored; only ~3 frames between jumps).
+      const leg = (dist(L.hip, L.ankle) + dist(R.hip, R.ankle)) / 2;
+      if (dist(L.ankle, R.ankle) / leg >= T.openFeet) return notTracked(joints, prevState);
+      return faceCamera(joints, prevState);
+    }
 
     const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
     const trunk = complete ? dist(mid(L.shoulder, R.shoulder), mid(L.hip, R.hip)) : 0;
@@ -958,33 +1036,100 @@ export const PostureEngine = {
     const gate = gateBody(joints, prevState, plausible, 'Step back so your whole body is in frame');
     if (gate.early) return gate.early;
 
-    const spread = dist(L.ankle, R.ankle) / hipWidth;
-    const armsUp = L.wrist.y < L.shoulder.y && R.wrist.y < R.shoulder.y;
-    const armsDown = L.wrist.y > L.shoulder.y + 0.3 * trunk && R.wrist.y > R.shoulder.y + 0.3 * trunk;
-    // Only fully overhead counts for the fault: on the way up the feet may still be landing.
-    const overhead = joints.nose ? L.wrist.y < joints.nose.y && R.wrist.y < joints.nose.y : armsUp;
+    // Distances in leg lengths (hip to ankle), which vary far less between body types than
+    // hip width does.
+    const leg = (dist(L.hip, L.ankle) + dist(R.hip, R.ankle)) / 2;
+    const spread = dist(L.ankle, R.ankle) / leg;
 
-    const checked = JSON.parse(JSON.stringify(joints));
-    let ok = true;
-    if (overhead && spread < T.closedFeet) {
-      ok = false;
-      markWrong(checked, ['leftAnkle', 'rightAnkle']);
+    // A jack moves BOTH feet out from under the hips at once. Live (12-02) every false rep had
+    // only one foot out (a step: 0.54-0.61 legs out on one side, ~0 on the other) or the hips
+    // travelling sideways (walking into place), while every real jack had both feet outward.
+    const midX = (L.hip.x + R.hip.x) / 2;
+    const footOut = (hip, ankle) => ((ankle.x - hip.x) * (Math.sign(hip.x - midX) || 1)) / leg;
+    const bothOut = footOut(L.hip, L.ankle) >= T.footOut && footOut(R.hip, R.ankle) >= T.footOut;
+    const open = spread >= T.openFeet && bothOut;
+
+    // Jump detection, for the fault. A jump lifts the feet off the floor for a moment: the
+    // ankles rise above the floor level seen over the last couple of seconds. Live: jumps read
+    // a 0.43-0.76 leg lift lasting 150-220ms; walking or shifting lifted longer than 2s, and
+    // single-frame "lifts" were landmark noise.
+    const ankleY = (L.ankle.y + R.ankle.y) / 2;
+    const floor = (prevState?.floor || []).filter(f => now - f.t <= T.floorWindowMs);
+    floor.push({ t: now, y: ankleY });
+    const lift = (Math.max(...floor.map(f => f.y)) - ankleY) / leg;
+    let jump = prevState?.jump || null;
+    let closedJumpAt = prevState?.closedJumpAt ?? -Infinity;
+    let justFlagged = false;
+    if (lift >= T.jumpLift) {
+      jump = jump
+        ? { ...jump, frames: jump.frames + 1, maxSpread: Math.max(jump.maxSpread, spread), last: now }
+        : { start: now, last: now, frames: 1, maxSpread: spread };
+    } else if (jump && lift < T.landedLift) {
+      // Landed: a real jump (not a one-frame blip, not a slow shift) with the feet never wide.
+      const isJump = jump.frames >= 2 && jump.last - jump.start <= T.jumpMaxMs;
+      if (isJump && jump.maxSpread < T.openFeet) {
+        closedJumpAt = now;
+        justFlagged = true;
+      }
+      jump = null;
     }
 
-    const phase = advancePhase(
+    // A jack is a JUMP: the feet leave the floor at the wide moment. Live, standing still and
+    // just sliding the feet apart (lift 0.00-0.04) counted a rep; every real jack lifted
+    // 0.59-1.09 leg lengths there. The lift can peak a frame before or after the widest frame,
+    // so a lift within liftNearMs of the open phase counts.
+    const lastLiftAt = lift >= T.jumpLift ? now : (prevState?.lastLiftAt ?? -Infinity);
+    const airborne = now - lastLiftAt <= T.liftNearMs;
+
+    // Only after the user has been seen standing with the feet together since locking on can a
+    // jack start. Live, the app locked on while the user was still getting up (hips rising,
+    // legs straightening, feet apart) and counted that as the first rep.
+    const firstScored = gate.streak === GUARDS.stableFrames;
+    const closedRun = spread <= T.closedFeet ? (firstScored ? 0 : prevState?.closedRun || 0) + 1 : 0;
+    const settled = (!firstScored && !!prevState?.settled) || closedRun >= T.settleFrames;
+
+    // The warning stays up for a moment after the landing so it can be read and spoken; the
+    // jump itself counts against form accuracy once.
+    const warn = now - closedJumpAt <= T.warnHoldMs;
+    const checked = JSON.parse(JSON.stringify(joints));
+    if (warn) markWrong(checked, ['leftAnkle', 'rightAnkle']);
+
+    const { isRepCompleted: closedAgain, ...phase } = advancePhase(
       prevState,
       {
         upPhase: 'CLOSED',
         downPhase: 'OPEN',
-        inDown: armsUp && spread >= T.openFeet,
-        inUp: armsDown,
-        // Jacks are quick: about a rep a second, each position lasting only a few frames.
+        inDown: open && settled,
+        inUp: spread <= T.closedFeet,
+        // At ~15fps a brisk jack is wide for only 1-2 frames. Both feet clearly out is not
+        // something a stray landmark produces, so one such frame is enough.
+        downSure: open && settled && spread >= T.sureOpenFeet,
         confirmFrames: GUARDS.pushupConfirmFrames,
         minRepMs: 450,
       },
       now
     );
-    return scored(checked, ok, 'Jump your feet out wide! ⭐', phase, gate.streak);
+    // A jack is quick. Feet held apart for seconds and then brought together is a stance, not
+    // a jack: live, a wide stance held 4s (and another hovering half-apart for 5s) each counted
+    // a rep when the feet finally closed.
+    const stillOpen = phase.phase === 'OPEN' && prevState?.phase === 'OPEN';
+    const openedAt = phase.phase === 'OPEN' ? (stillOpen ? prevState.openedAt : now) : null;
+    // Whether the feet left the floor during this open phase.
+    const openJumped = phase.phase === 'OPEN' ? (stillOpen && !!prevState.openJumped) || airborne : false;
+    const isRepCompleted =
+      closedAgain &&
+      now - (prevState?.openedAt ?? now) <= T.maxOpenMs &&
+      (!!prevState?.openJumped || airborne);
+    return {
+      joints: checked,
+      isPostureCorrect: !justFlagged,
+      warning: warn ? 'Jump your feet out wide! ⭐' : '',
+      isRepCompleted,
+      nextState: {
+        ...phase, streak: gate.streak, misses: 0, floor, jump, closedJumpAt, openedAt,
+        lastLiftAt, openJumped, closedRun, settled,
+      },
+    };
   },
 
   /**
@@ -1006,7 +1151,36 @@ export const PostureEngine = {
     const gate = gateBody(joints, prevState, !!side, 'Get into a plank position');
     if (gate.early) return gate.early;
 
-    const line = bodyLine(joints, side, THRESHOLDS.plank);
+    const T = THRESHOLDS.plank;
+    // Feet out of the frame: say so instead of guessing the body line from the knees. Live
+    // (12-03) the feet sat at the frame's edge and were missing in 4 of 10 frames; the app
+    // judged from the knees, could not see the sag, and gave no hint. Seconds stop meanwhile.
+    const hasFeet = SIDES.some(s => {
+      const { ankle, hip } = limb(joints, s);
+      return !!ankle && !!hip && dist(ankle, hip) >= GUARDS.minSegmentPx;
+    });
+    const feetGoneAt = hasFeet ? null : prevState?.feetGoneAt ?? now;
+    if (feetGoneAt !== null && now - feetGoneAt >= T.feetMissingMs) {
+      return notTracked(
+        joints,
+        { ...prevState, pending: null, streak: gate.streak, misses: 0, feetGoneAt, lastAt: null },
+        'Move so your feet are in the frame too 👣'
+      );
+    }
+    const raw = bodyLine(joints, side, T);
+    // Signed bend: + hips below the straight line (sag), - above it (pike), in degrees.
+    const bend = (raw.sagging ? 1 : -1) * (180 - raw.hipAngle);
+    const bends = [...(prevState?.bends || []), bend].slice(-T.smoothFrames);
+    const sorted = [...bends].sort((a, b) => a - b);
+    const mid = (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2;
+    const was = prevState?.fault; // 'sag' | 'pike' | undefined
+    const sagAt = raw.useAnkle ? 180 - T.sagMin : 180 - T.hipMin;
+    const sagOff = raw.useAnkle ? 180 - T.sagClear : sagAt;
+    const pikeAt = raw.useAnkle ? 180 - T.pikeMin : 180 - T.hipMin;
+    const pikeOff = raw.useAnkle ? 180 - T.pikeClear : pikeAt;
+    const fault =
+      mid > (was === 'sag' ? sagOff : sagAt) ? 'sag' : -mid > (was === 'pike' ? pikeOff : pikeAt) ? 'pike' : undefined;
+    const line = { ok: !fault, sagging: fault === 'sag' };
     const checked = JSON.parse(JSON.stringify(joints));
     if (!line.ok) markWrong(checked, ['leftHip', 'rightHip']);
 
@@ -1019,7 +1193,9 @@ export const PostureEngine = {
       isPostureCorrect: line.ok,
       warning: line.ok ? '' : line.sagging ? "Don't sag your hips! 🧘" : 'Hips too high! ⚠️',
       isRepCompleted: Math.floor(heldMs / 1000) > Math.floor(before / 1000),
-      nextState: { ...prevState, pending: null, streak: gate.streak, misses: 0, heldMs, lastAt: now },
+      nextState: {
+        ...prevState, pending: null, streak: gate.streak, misses: 0, heldMs, lastAt: now, bends, fault, feetGoneAt,
+      },
     };
   },
 
@@ -1053,16 +1229,54 @@ export const PostureEngine = {
       : p.shoulder.y + ((p.knee.y - p.shoulder.y) * (p.hip.x - p.shoulder.x)) / dx;
     const extension = p.hip.y < lineY ? 360 - angle : angle;
 
+    // The hips must actually leave the floor. The angle alone cannot tell a bridge from lying
+    // flat with the legs slid out straight: both read ~180. Live (12-02), sliding the feet away
+    // and back with the hips on the floor (hip height unchanged) counted three reps, and a
+    // half lift while turning counted another; real bridges lifted the hips 0.4-0.55 thighs.
+    // The resting level is the lowest the hips have been in the last few seconds of lying down.
+    // It is not updated during a bridge: otherwise a bridge held longer than the window became
+    // the new "rest", which read as lowered and counted the rep with the hips still up.
+    const bridging = prevState?.phase === 'RAISED';
+    const hipRest = bridging
+      ? prevState?.hipRest || []
+      : [...(prevState?.hipRest || []).filter(h => now - h.t <= T.restWindowMs), { t: now, y: p.hip.y }];
+    const rise = hipRest.length ? (Math.max(...hipRest.map(h => h.y)) - p.hip.y) / thigh : 0;
+    const lifted = rise >= T.minRise;
+
     const checked = JSON.parse(JSON.stringify(joints));
     let ok = true;
     let warning = '';
-    if (extension > T.archMax) {
+
+    // Twisting: lying on the back seen side-on, the two hips sit almost on top of each other
+    // on screen (live: 0.06-0.2 thighs apart). Rolling the pelvis to one side pulls them apart
+    // (live: 0.23-0.40, shoulders up to 0.53). Like the arch below, once flagged it stays until
+    // clearly level again, so a reading hovering at the limit cannot flicker the warning away.
+    // Judged only with the hips off the floor, i.e. during a bridge: rolling onto a side to get
+    // up (or shifting while lying between reps) is not a bridge fault and must not cost accuracy.
+    // Limit: a side-on camera sees one hip dropping below the other, but a pelvis turning
+    // towards or away from the camera mostly moves in depth -- live it looked the same as
+    // pushing the hips higher -- so that kind of twist cannot be judged reliably.
+    const hipGap = joints.leftHip && joints.rightHip ? Math.abs(joints.leftHip.y - joints.rightHip.y) / thigh : 0;
+    const offFloor = rise >= T.minRise / 2;
+    const twisting =
+      offFloor && (hipGap > T.twistMax || (!!prevState?.twisting && hipGap > T.twistMax - T.twistHyst));
+    if (twisting) {
       ok = false;
-      warning = "Don't over-arch your lower back! ⚠️";
+      warning = "Keep your hips level, don't twist! ⚠️";
+      markWrong(checked, ['leftHip', 'rightHip']);
+    }
+
+    // Form is judged only on a bridge in progress, not while lying down between reps. Over-
+    // arching: live, a "hips too high" bridge read 183-201 (a normal one 177-184), flickering
+    // across the old 195 limit -- the warning needs ~0.7s steady to show, so it never did.
+    const arching = lifted && (extension > T.archMax || (!!prevState?.arching && extension > T.archMax - T.archHyst));
+    if (arching) {
+      ok = false;
+      warning = warning || "Don't over-arch your lower back! ⚠️";
       markWrong(checked, ['leftHip', 'rightHip']);
     }
     const realAnkle = !!p.ankle && p.ankle.y > p.knee.y;
-    if (realAnkle && extension >= T.topAt - 10 && this.calculateAngle(p.hip, p.knee, p.ankle) > T.kneeMax) {
+    if (lifted && realAnkle && extension >= T.topAt - 10 && this.calculateAngle(p.hip, p.knee, p.ankle) > T.kneeMax) {
       ok = false;
       warning = warning || 'Bring your feet closer to your hips 🦶';
       markWrong(checked, [`${side}Knee`, `${side}Ankle`]);
@@ -1070,19 +1284,28 @@ export const PostureEngine = {
 
     const phase = advancePhase(
       prevState,
-      { upPhase: 'LOWERED', downPhase: 'RAISED', inDown: extension >= T.topAt && ok, inUp: extension <= T.bottomAt },
+      {
+        upPhase: 'LOWERED',
+        downPhase: 'RAISED',
+        inDown: extension >= T.topAt && lifted && ok,
+        inUp: extension <= T.bottomAt || rise < T.minRise / 3,
+      },
       now
     );
-    return scored(checked, ok, warning, phase, gate.streak);
+    return scored(checked, ok, warning, phase, gate.streak, { hipRest, twisting, arching });
   },
 
   /**
-   * Sit-ups, lying on the back, side view. The rep follows the hip angle closing as the trunk
-   * comes up to the knees. Fault: straight legs (they pull on the lower back).
+   * Crunches, lying on the back, side view. A rep lifts the head and shoulders off the floor
+   * while the lower back and hips stay down. The rep follows how far the head (hip -> nose;
+   * the shoulders when the face is not seen) rises above where it was lying down a moment
+   * ago, so a phone that is not perfectly level on the floor does not matter. The shoulders
+   * must come up a little too.
+   * Faults: sitting all the way up (that is a sit-up), hips lifting, straight legs.
    */
-  evaluateSitUp(joints, prevState, now = Date.now()) {
+  evaluateCrunch(joints, prevState, now = Date.now()) {
     if (isFacingCamera(joints)) return turnSideways(joints, prevState);
-    const T = THRESHOLDS.situp;
+    const T = THRESHOLDS.crunch;
 
     const side = sideWith(joints, ['shoulder', 'hip', 'knee']);
     const p = side ? limb(joints, side) : null;
@@ -1095,21 +1318,189 @@ export const PostureEngine = {
     const gate = gateBody(joints, prevState, plausible, 'Lie on your back with your knees bent');
     if (gate.early) return gate.early;
 
-    const hipAngle = this.calculateAngle(p.shoulder, p.hip, p.knee);
+    // Upper-body elevation in degrees: 0 with the shoulder level with the hip, 90 sitting
+    // straight up (screen y grows downward).
+    const elevation =
+      (Math.atan2(p.hip.y - p.shoulder.y, Math.abs(p.shoulder.x - p.hip.x)) * 180) / Math.PI;
+
+    // Lying reference: the TYPICAL (median) upper-body angle and hip height of the last few
+    // seconds of lying. It is not updated during a crunch, or a held crunch would become the
+    // new "lying". Live (12-02) the first version used the single flattest angle and lowest
+    // hips instead: one glitched frame became the reference, lying flat then read as "lifted"
+    // and "hips up", the app never saw the user back down, and "Keep your hips on the floor"
+    // stayed on for 20 seconds with no rep counted.
+    const curled = prevState?.phase === 'CURLED';
+    // Restart from lying on the first scored frame after the body was (re)found: lying frames
+    // from before tracking was lost may be from another position. Live (12-02) such leftovers
+    // put the reference 8 deg low, the user never looked "back down", the first crunches were lost.
+    const fresh = gate.streak === GUARDS.stableFrames;
+    // Staying up longer than maxCurlMs is not one crunch. Live (12-03) the user stayed half-up
+    // for 20s pulsing a few degrees up and down, and every pulse counted as a rep. Now nothing
+    // counts until they lie back down (mustLower). If they never seem to get back down, the
+    // lying reference itself must be wrong: start it again (`stuck`).
+    const tooLong = !fresh && curled && now - (prevState?.curledAt ?? now) > T.maxCurlMs;
+    const lowerSince = tooLong ? now : prevState?.mustLower ? prevState.lowerSince : null;
+    const stuck = fresh || (lowerSince !== null && now - lowerSince > T.maxCurlMs);
+    const median = values => {
+      const s = [...values].sort((a, b) => a - b);
+      return s[Math.floor(s.length / 2)];
+    };
+    // The head (hip -> nose) is the main measure. Live (12-02, two sessions): the shoulder
+    // landmark was unreliable lying side-on -- the hip-to-shoulder length jumped between 144 and
+    // 398px within seconds and the shoulders read barely +1-7 deg in real crunches -- while the
+    // head held steady lying (3-5 deg) and rose +12 to +36 in every crunch.
+    const headElev = joints.nose
+      ? (Math.atan2(p.hip.y - joints.nose.y, Math.abs(joints.nose.x - p.hip.x)) * 180) / Math.PI
+      : null;
+    // Old lying frames age out, but the latest restMin always stay. Live (12-02) with
+    // back-to-back crunches the user never lay fully flat for 5s: the whole reference expired,
+    // the next half-up frame became "lying" (head ref 4 -> 10 -> 17 deg), and the real crunches
+    // after it no longer looked lifted -- 2 reps counted out of 8.
+    const prevRest = prevState?.rest || [];
+    const kept = stuck
+      ? []
+      : prevRest.filter((r, i) => now - r.t <= T.restWindowMs || i >= prevRest.length - T.restMin);
+    const refOf = (list, key) => {
+      const vals = list.map(r => r[key]).filter(v => v !== null && v !== undefined);
+      return vals.length ? median(vals) : null;
+    };
+    // Scale for the hip check: the typical hip-to-shoulder length while lying, not this
+    // frame's (which jumped with the shoulder landmark).
+    const torso = refOf(kept, 'torso') ?? dist(p.shoulder, p.hip);
+    // Only frames that look like lying feed the reference: the start of a crunch (or the hips
+    // coming up) must not drag the "lying" median towards itself and cancel the movement out.
+    const keptHead = refOf(kept, 'head');
+    // Only a frame HIGHER than the reference is limited. A flatter one (head, shoulders or hips
+    // lower) is always more lying-like and always accepted: live (12-02) the body was found
+    // again on a half-up frame (head 22 deg), that frame became the reference, every real lying
+    // frame after it (head 0-5) was "too different" and rejected, and it never corrected itself.
+    const looksLying =
+      !kept.length ||
+      (elevation - refOf(kept, 'elev') <= T.restBand &&
+        (headElev === null || keptHead === null || headElev - keptHead <= T.headRestBand) &&
+        Math.abs(refOf(kept, 'hipY') - p.hip.y) / torso <= T.restHipBand);
+    const rest = curled && !stuck && !tooLong
+      ? prevState?.rest || []
+      : looksLying
+        ? [...kept, { t: now, elev: elevation, head: headElev, hipY: p.hip.y, torso: dist(p.shoulder, p.hip) }]
+        : kept;
+    const lyingElev = refOf(rest, 'elev') ?? elevation;
+    const lyingHead = refOf(rest, 'head');
+    const lyingHipY = refOf(rest, 'hipY') ?? p.hip.y;
+    const shoulderLift = elevation - lyingElev;
+    const headLift = headElev !== null && lyingHead !== null ? headElev - lyingHead : null;
+    // How far up the crunch is: the head when it is seen, the shoulders otherwise.
+    // A frame without the nose keeps the last head reading for a moment (the shoulders alone
+    // read about half the head's lift, so falling back to them looked like dropping down).
+    const lastHead = prevState?.lastHead;
+    const carried = lastHead && now - lastHead.t <= T.headCarryMs ? lastHead.lift : null;
+    const lift = headLift ?? carried ?? shoulderLift;
+    const crunching = lift > T.downAt;
+
     const checked = JSON.parse(JSON.stringify(joints));
     let ok = true;
-    const realAnkle = !!p.ankle && dist(p.knee, p.ankle) >= GUARDS.minSegmentPx;
-    if (realAnkle && this.calculateAngle(p.hip, p.knee, p.ankle) > T.kneeMax) {
+    let warning = '';
+    let formBroke = false; // sat up or hips off the floor
+
+    if (shoulderLift > T.tooHighAt || (headLift ?? 0) > T.headTooHighAt) {
       ok = false;
+      formBroke = true;
+      warning = "Don't sit all the way up, just lift your shoulders! ⚠️";
+      markWrong(checked, [`${side}Shoulder`, `${side}Hip`]);
+    }
+    if (crunching && (lyingHipY - p.hip.y) / torso > T.hipLiftMax) {
+      ok = false;
+      formBroke = true;
+      warning = warning || 'Keep your hips on the floor! ⚠️';
+      markWrong(checked, ['leftHip', 'rightHip']);
+    }
+    // Knees bent with the feet close to the hips, checked the whole time the user is in
+    // position (live, a good set read 31-60 deg; feet slid away read 115-179). Once flagged it
+    // stays until clearly bent again, so a reading at the limit cannot flicker it away.
+    const realAnkle = !!p.ankle && dist(p.knee, p.ankle) >= GUARDS.minSegmentPx;
+    const rawKnee = realAnkle ? this.calculateAngle(p.hip, p.knee, p.ankle) : null;
+    const kneeHist = [...(prevState?.kneeHist || []), ...(rawKnee !== null ? [rawKnee] : [])].slice(-T.kneeFrames);
+    // true median (the middle two averaged): with 2 readings the upper one alone is a blip
+    const kneeAngle = kneeHist.length
+      ? (median(kneeHist) + [...kneeHist].sort((x, y) => x - y)[Math.ceil(kneeHist.length / 2) - 1]) / 2
+      : null;
+    const kneesOut =
+      kneeAngle !== null
+        ? kneeAngle > T.kneeMax || (!!prevState?.kneesOut && kneeAngle > T.kneeMax - T.kneeHyst)
+        : !!prevState?.kneesOut;
+    if (kneesOut) {
+      ok = false;
+      warning = warning || 'Keep your knees bent, feet close to your hips! 🦵';
       markWrong(checked, [`${side}Knee`, `${side}Ankle`]);
     }
 
+    // A lift that comes up partway and goes back down without reaching upAt: tell the user
+    // instead of silently not counting it. It must last 2+ frames (one-frame landmark blips
+    // are not attempts). The message is held a moment so it can be read and spoken; the
+    // attempt counts against accuracy once.
+    let attempt = curled || lowerSince !== null ? null : prevState?.attempt || null;
+    let partialAt = prevState?.partialAt ?? -Infinity;
+    let justPartial = false;
+    if (!curled && lowerSince === null && lift >= T.partialAt) {
+      attempt = { peak: Math.max(attempt?.peak ?? -Infinity, lift), frames: (attempt?.frames || 0) + 1 };
+    } else if (attempt && lift <= T.downAt) {
+      if (attempt.frames >= T.partialFrames && attempt.peak < T.upAt) {
+        partialAt = now;
+        justPartial = true;
+      }
+      attempt = null;
+    }
+    const partialShown = now - partialAt <= T.warnHoldMs;
+    if (justPartial) ok = false;
+    if (partialShown && !warning) warning = 'Lift your head and shoulders higher! ⬆️';
+
+    // Back down: head AND shoulders near lying. Live (12-03) while pulsing half-up the head
+    // dipped to +1..+5 but the shoulders stayed +6..+8 up (lying back down read 0-2).
+    const backDown = lift <= T.downAt && shoulderLift <= T.shoulderDownAt;
+    // Up too long: back to lying (no rep), and say so until they lie down.
+    const mustLower = !stuck && lowerSince !== null && !backDown;
+    if (mustLower && !warning) warning = 'Lower your shoulders to the floor between crunches ⬇️';
+
     const phase = advancePhase(
-      prevState,
-      { upPhase: 'LYING', downPhase: 'SAT_UP', inDown: hipAngle <= T.upAt && ok, inUp: hipAngle >= T.downAt },
+      stuck || tooLong ? { ...prevState, phase: 'LYING', pending: null } : prevState,
+      {
+        upPhase: 'LYING',
+        downPhase: 'CURLED',
+        // The shoulders must come up a little too: the head alone nodding forward is not a crunch.
+        inDown: lift >= T.upAt && shoulderLift >= T.shoulderMin && ok && !mustLower,
+        // Back down means back down: near the lying position. (A rule that also accepted "most
+        // of the way down from the peak" made every small pulse while staying up a rep.)
+        inUp: backDown,
+        // Up: one frame with BOTH the head (+18) and the shoulders (+8) clearly up is enough --
+        // jitter does not lift both that far at once. Live (12-03) with 2 frames required, real
+        // crunches (head +25, shoulders +11-15) reached the first frame and then a single
+        // in-between frame fell short: nothing counted all session. Back down still needs 2.
+        downSure: true,
+        confirmFrames: T.confirmFrames,
+      },
       now
     );
-    return scored(checked, ok, 'Keep your knees bent! 🦵', phase, gate.streak);
+    const nowCurled = phase.phase === 'CURLED';
+    if (nowCurled) attempt = null;
+    const curledAt = nowCurled ? (curled && !stuck && !tooLong ? prevState.curledAt : now) : null;
+    // A rep whose form broke on the way (sat all the way up, hips) is not counted; the warning
+    // already counted it as a mistake. Not the knee check: live (12-03) a good crunch read a
+    // 121 deg knee for one frame on the way down and was thrown away (a rep cannot START with
+    // the legs out, as inDown needs ok).
+    const faulted = nowCurled ? (curled && !stuck && !!prevState?.faulted) || formBroke : false;
+    const { isRepCompleted, ...nextPhase } = phase;
+
+    return {
+      joints: checked,
+      isPostureCorrect: ok,
+      warning: ok && !partialShown && !mustLower ? '' : warning,
+      isRepCompleted: isRepCompleted && !prevState?.faulted,
+      nextState: {
+        ...nextPhase, streak: gate.streak, misses: 0, rest, curledAt, kneesOut, attempt, partialAt, faulted,
+        mustLower, lowerSince: mustLower ? lowerSince : null, kneeHist,
+        lastHead: headLift !== null ? { t: now, lift: headLift } : lastHead,
+      },
+    };
   },
 };
 
@@ -1126,7 +1517,7 @@ const EVALUATORS = {
   'Jumping Jacks': 'evaluateJumpingJack',
   Plank: 'evaluatePlank',
   'Glute Bridges': 'evaluateGluteBridge',
-  'Sit-ups': 'evaluateSitUp',
+  Crunches: 'evaluateCrunch',
 };
 
 /** Exercises with form rules; a catalogue entry missing here would be shown but never scored. */

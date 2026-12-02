@@ -50,13 +50,18 @@ describe('exercise catalogue', () => {
       expect(e.burnRate).toBeGreaterThan(0);
       // The how-to guide: numbered steps, plus a set-up line taken from the intro.
       expect(e.steps.length).toBeGreaterThanOrEqual(4);
+      // Few, short steps so the dialog stays readable on a small phone in landscape; each step
+      // is unique (the dialog uses the text as the list key, a repeat would be dropped).
+      expect(e.steps.length).toBeLessThanOrEqual(6);
+      expect(new Set(e.steps).size).toBe(e.steps.length);
+      for (const s of e.steps) expect(s.length).toBeLessThanOrEqual(110);
       expect(e.intro.replace(/^[^.]+\.\s*/, '')).toMatch(/phone/i);
     }
     expect(new Set(EXERCISES.map(e => e.id)).size).toBe(EXERCISES.length);
   });
 
   it('turns the camera to landscape exactly for the floor exercises', () => {
-    expect(LANDSCAPE_EXERCISES.sort()).toEqual(['Glute Bridges', 'Plank', 'Pushups', 'Sit-ups']);
+    expect(LANDSCAPE_EXERCISES.sort()).toEqual(['Crunches', 'Glute Bridges', 'Plank', 'Pushups']);
     expect(wantsLandscape('Lunges')).toBe(false);
   });
 
@@ -243,18 +248,57 @@ describe('Lateral Raises (front view)', () => {
 describe('Jumping Jacks (front view)', () => {
   const torso = { leftShoulder: j(140, 250), rightShoulder: j(260, 250), leftHip: j(170, 400), rightHip: j(230, 400), nose: j(200, 200) };
   const closed = { ...torso, leftWrist: j(130, 420), rightWrist: j(270, 420), leftAnkle: j(180, 700), rightAnkle: j(220, 700) };
-  const open = { ...torso, leftWrist: j(110, 150), rightWrist: j(290, 150), leftAnkle: j(110, 700), rightAnkle: j(290, 700) };
-  const halfJack = { ...torso, leftWrist: j(110, 150), rightWrist: j(290, 150), leftAnkle: j(180, 700), rightAnkle: j(220, 700) };
+  // Mid-jump: feet wide and off the floor (live jacks lifted the feet 0.6-1.1 leg lengths).
+  const open = { ...torso, leftWrist: j(110, 150), rightWrist: j(290, 150), leftAnkle: j(110, 600), rightAnkle: j(290, 600) };
+  // Feet together off the floor: a jump that does not go wide (arms in any position).
+  const jumpTogether = { ...closed, leftAnkle: j(180, 580), rightAnkle: j(220, 580) };
+  // One foot stepped out to the side, the other still under its hip: a step, not a jack.
+  const oneFootOut = { ...closed, leftAnkle: j(60, 700), rightAnkle: j(220, 700) };
 
-  it('counts quick jacks, a rep each time the arms come back down', () => {
+  it('counts quick jacks from the legs, a rep each time the feet come back together', () => {
     const r = run('Jumping Jacks', [[closed, 6], [open, 3], [closed, 3], [open, 3], [closed, 3]]);
     expect(r.reps).toBe(2);
   });
 
-  it('flags arms going up with the feet staying together', () => {
-    const r = run('Jumping Jacks', [[closed, 6], [halfJack, 3], [closed, 3]]);
+  it('counts a fast jack whose wide moment lasts a single frame', () => {
+    // Live fast jacks were 0.8-1.6 leg lengths wide at that moment.
+    const wide = { ...open, leftAnkle: j(80, 590), rightAnkle: j(320, 590) };
+    // About one jack a second, as live.
+    const r = run('Jumping Jacks', [[closed, 6], [wide, 1], [closed, 6], [wide, 1], [closed, 6]]);
+    expect(r.reps).toBe(2);
+  });
+
+  it('counts the legs whatever the arms do', () => {
+    const armsDown = { ...open, leftWrist: j(130, 420), rightWrist: j(270, 420) };
+    expect(run('Jumping Jacks', [[closed, 6], [armsDown, 2], [closed, 3]]).reps).toBe(1);
+  });
+
+  it('does not count a step with one foot', () => {
+    const r = run('Jumping Jacks', [[closed, 6], [oneFootOut, 4], [closed, 4]]);
+    expect(r.reps).toBe(0);
+  });
+
+  it('does not count sliding the feet apart without jumping', () => {
+    const slideApart = { ...closed, leftAnkle: j(110, 700), rightAnkle: j(290, 700) };
+    expect(run('Jumping Jacks', [[closed, 6], [slideApart, 6], [closed, 6]]).reps).toBe(0);
+  });
+
+  it('does not count getting into position with the feet apart', () => {
+    // Locks on while the feet are still apart (getting up), then they come together.
+    const gettingUp = { ...open, leftAnkle: j(110, 700), rightAnkle: j(290, 700) };
+    expect(run('Jumping Jacks', [[gettingUp, 7], [closed, 6]]).reps).toBe(0);
+  });
+
+  it('warns about a jump with the feet staying together, and does not count it', () => {
+    const r = run('Jumping Jacks', [[closed, 6], [jumpTogether, 2], [closed, 5]]);
     expect(r.reps).toBe(0);
     expect(r.warnings).toContain('Jump your feet out wide! ⭐');
+  });
+
+  it('does not warn about a real jack', () => {
+    const r = run('Jumping Jacks', [[closed, 6], [{ ...open, leftAnkle: j(110, 600), rightAnkle: j(290, 600) }, 2], [closed, 5]]);
+    expect(r.reps).toBe(1);
+    expect(r.warnings).toEqual([]);
   });
 });
 
@@ -291,6 +335,27 @@ describe('Glute Bridges (lying, side view)', () => {
   const raised = side('left', { ...base, hip: [300, 250] });
   const arched = side('left', { ...base, hip: [300, 200] });
   const feetFar = side('left', { ...base, hip: [300, 250], ankle: [560, 300] });
+  // Seen side-on the two hips nearly overlap; rolling the pelvis separates them on screen.
+  const level = { ...lowered, rightHip: j(305, 305) };
+  const raisedLevel = { ...raised, rightHip: j(305, 255) };
+  const raisedTwisted = { ...raised, rightHip: j(305, 315) }; // ~0.4 thighs apart, mid-bridge
+  const lyingTwisted = { ...lowered, rightHip: j(305, 365) }; // rolling on the floor, e.g. to get up
+  const slightlyHigh = side('left', { ...base, hip: [300, 238] }); // ~185: just above straight
+
+  it('warns about twisting the hips during a bridge, and not when they stay level', () => {
+    expect(run('Glute Bridges', [[level, 6], [raisedLevel, 3]]).warnings).toEqual([]);
+    expect(run('Glute Bridges', [[level, 6], [raisedTwisted, 3]]).last.warning).toMatch(/don't twist/);
+  });
+
+  it('does not count rolling over on the floor (getting up) as a twist', () => {
+    expect(run('Glute Bridges', [[level, 6], [lyingTwisted, 4]]).warnings).toEqual([]);
+  });
+
+  it('keeps the over-arch warning while the hips stay above the line, instead of flickering', () => {
+    const r = run('Glute Bridges', [[lowered, 6], [arched, 3], [slightlyHigh, 3]]);
+    expect(r.last.warning).toMatch(/over-arch/);
+    expect(run('Glute Bridges', [[lowered, 6], [arched, 3], [raised, 3]]).last.warning).toBe('');
+  });
 
   it('counts the hips raised and lowered', () => {
     expect(run('Glute Bridges', [[lowered, 6], [raised, 4], [lowered, 4]]).reps).toBe(1);
@@ -305,22 +370,62 @@ describe('Glute Bridges (lying, side view)', () => {
   });
 });
 
-describe('Sit-ups (lying, side view)', () => {
-  const lying = side('left', { shoulder: [150, 300], hip: [300, 300], knee: [400, 220], ankle: [470, 300] });
-  const up = side('left', { shoulder: [330, 170], hip: [300, 300], knee: [400, 220], ankle: [470, 300] });
-  const straightLegs = side('left', { shoulder: [150, 300], hip: [300, 300], knee: [420, 300], ankle: [560, 300] });
+describe('Crunches (lying, side view)', () => {
+  // Upper body (hip -> shoulder, 150px) at 0 degrees lying, 20 in a crunch, 70 sitting up.
+  const legs = { knee: [400, 220], ankle: [470, 300] };
+  const lying = side('left', { shoulder: [150, 300], hip: [300, 300], ...legs });
+  const crunch = side('left', { shoulder: [159, 249], hip: [300, 300], ...legs }); // 20 deg
+  const sitUp = side('left', { shoulder: [249, 159], hip: [300, 300], ...legs });
+  // Crunching while lifting the hips too, and crunching with the legs straight.
+  const hipsUp = side('left', { shoulder: [159, 169], hip: [300, 220], knee: [400, 220], ankle: [470, 300] });
+  const straightLegs = side('left', { shoulder: [159, 249], hip: [300, 300], knee: [420, 300], ankle: [560, 300] });
+  const restingLegsOut = side('left', { shoulder: [150, 300], hip: [300, 300], knee: [420, 300], ankle: [560, 300] });
 
-  it('counts sitting up and lying back', () => {
-    expect(run('Sit-ups', [[lying, 6], [up, 4], [lying, 4]]).reps).toBe(1);
+  it('counts a crunch: shoulders up, then back down', () => {
+    const r = run('Crunches', [[lying, 6], [crunch, 4], [lying, 4]]);
+    expect(r.reps).toBe(1);
+    expect(r.warnings).toEqual([]);
   });
 
-  it('flags straight legs', () => {
-    const r = run('Sit-ups', [[straightLegs, 7]]);
-    expect(r.last.warning).toBe('Keep your knees bent! 🦵');
+  it('flags sitting all the way up, and does not count it as a crunch', () => {
+    const r = run('Crunches', [[lying, 6], [sitUp, 4], [lying, 4]]);
+    expect(r.reps).toBe(0);
+    expect(r.warnings).toContain("Don't sit all the way up, just lift your shoulders! ⚠️");
   });
 
-  it('does not mistake a standing person for a sit-up', () => {
+  it('flags the hips lifting off the floor during a crunch', () => {
+    expect(run('Crunches', [[lying, 6], [hipsUp, 3]]).last.warning).toBe('Keep your hips on the floor! ⚠️');
+  });
+
+  it('flags crunching with straight legs', () => {
+    expect(run('Crunches', [[lying, 6], [straightLegs, 3]]).last.warning).toBe('Keep your knees bent, feet close to your hips! 🦵');
+  });
+
+  it('flags the feet sliding away from the hips even between reps', () => {
+    expect(run('Crunches', [[lying, 6], [restingLegsOut, 3]]).last.warning).toBe('Keep your knees bent, feet close to your hips! 🦵');
+    // and clears once the knees are bent again
+    expect(run('Crunches', [[lying, 6], [restingLegsOut, 3], [lying, 3]]).last.warning).toBe('');
+  });
+
+  it('says "lift higher" for a lift that stops short, and does not count it', () => {
+    const halfway = side('left', { shoulder: [152, 275], hip: [300, 300], ...legs }); // ~9.5 deg
+    const r = run('Crunches', [[lying, 6], [halfway, 3], [lying, 3]]);
+    expect(r.reps).toBe(0);
+    expect(r.warnings).toContain('Lift your head and shoulders higher! ⬆️');
+  });
+
+  it('counts a crunch led by the head, as long as the shoulders come up too', () => {
+    const nose = (x, y) => ({ nose: j(x, y) });
+    const lyingN = { ...lying, ...nose(100, 300) };
+    // Shoulders only ~8 deg up, head ~30 deg up: a real crunch seen from a floor-level camera.
+    const smallCrunch = { ...side('left', { shoulder: [152, 279], hip: [300, 300], ...legs }), ...nose(127, 200) };
+    const headOnly = { ...lyingN, ...nose(127, 200) };
+    expect(run('Crunches', [[lyingN, 6], [smallCrunch, 4], [lyingN, 4]]).reps).toBe(1);
+    expect(run('Crunches', [[lyingN, 6], [headOnly, 4], [lyingN, 4]]).reps).toBe(0);
+  });
+
+  it('does not mistake a standing person for a crunch', () => {
     const standing = side('left', { shoulder: [200, 250], hip: [200, 400], knee: [200, 540], ankle: [200, 680] });
-    expect(run('Sit-ups', [[standing, 8]]).last.isTracking).toBe(false);
+    expect(run('Crunches', [[standing, 8]]).last.isTracking).toBe(false);
   });
 });

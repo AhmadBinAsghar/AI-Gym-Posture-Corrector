@@ -17,7 +17,7 @@ import { introFor } from '../../../utils/introSpeech';
 import { lockLandscape, lockPortrait, wantsLandscape } from '../../../utils/orientation';
 import { createPresenceReminder, reminderFor } from '../../../utils/presenceReminder';
 import { createVoiceCoach } from '../../../utils/voiceFeedback';
-import { updateSkeleton, setPostureWarning, incrementDuration, stopWorkout, resetWorkoutState } from '../../../redux/slices/exerciseSlice';
+import { updateSkeleton, setPostureWarning, recordMistake, incrementDuration, stopWorkout, resetWorkoutState } from '../../../redux/slices/exerciseSlice';
 import { addWorkoutLog } from '../../../redux/slices/historySlice';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -83,7 +83,8 @@ export const useCamera = () => {
   // showed "Don't sag your hips!" only after the moment had passed (or never). The skeleton's
   // red joints are per-frame either way; this only times the text and voice.
   const warningFilterRef = useRef(
-    createWarningFilter(activeExercise === 'Pushups' ? { showAfterMs: 350, holdMs: 1500 } : undefined)
+    // Pushups and the plank: a fault should show while it is happening, not a second later.
+    createWarningFilter(['Pushups', 'Plank'].includes(activeExercise) ? { showAfterMs: 350, holdMs: 1500 } : undefined)
   );
   const reminderRef = useRef(createPresenceReminder());
   const isTrackingRef = useRef(false);
@@ -101,7 +102,12 @@ export const useCamera = () => {
    * does not blank the skeleton. Scoring is untouched -- only accepted poses are ever stored.
    */
   // Steadies the drawn skeleton only; scoring above uses the raw landmarks.
-  const smootherRef = useRef(createJointSmoother());
+  // Joints the exercise keeps still (the legs in a crunch) get extra-steady smoothing.
+  const smootherRef = useRef(null);
+  if (!smootherRef.current || smootherRef.current.exercise !== activeExercise) {
+    smootherRef.current = createJointSmoother({}, exerciseByName(activeExercise)?.steadyJoints || []);
+    smootherRef.current.exercise = activeExercise;
+  }
   const resolveJoints = useCallback((rawJoints, accepted) => {
     const now = Date.now();
     const joints = accepted && rawJoints ? smootherRef.current.smooth(rawJoints, now) : rawJoints;
@@ -145,13 +151,26 @@ export const useCamera = () => {
     console.warn('[pose] detect failed:', message);
   }, []);
 
+  // Form warnings are the messages the engine gives while marking the posture wrong ("Keep your
+  // back straight!"), as opposed to set-up hints ("Step back...", "Face the camera...").
+  const formWarningsRef = useRef(new Set());
+
+  // Called whenever the banner text changes. Each time a form warning appears it is one
+  // mistake for the accuracy score (exerciseSlice.accuracyOf) -- what the user sees and hears.
+  const showWarning = useCallback((shown) => {
+    if (shown && shown !== shownWarningRef.current && formWarningsRef.current.has(shown)) {
+      dispatch(recordMistake());
+    }
+    shownWarningRef.current = shown;
+  }, [dispatch]);
+
   // Records the engine's raw verdict and returns the smoothed text to display.
   const smoothWarning = useCallback((raw) => {
     rawWarningRef.current = raw;
     const shown = warningFilterRef.current.update(raw, Date.now());
-    shownWarningRef.current = shown;
+    showWarning(shown);
     return shown;
-  }, []);
+  }, [showWarning]);
 
   // Nobody in frame: clear the skeleton without scoring the frame. No banner is raised here
   // on purpose. The body-outline guide already shows where to stand using wording that fits
@@ -204,6 +223,10 @@ export const useCamera = () => {
     }
 
     const isTrackedFrame = evaluationResult.isTracking !== false;
+    // Learn which messages are form warnings: those the engine gives with a wrong posture.
+    if (isTrackedFrame && evaluationResult.isPostureCorrect === false && evaluationResult.warning) {
+      formWarningsRef.current.add(evaluationResult.warning);
+    }
 
     // TEMP DIAG: why the curl counter does or does not move.
     const diagNow = Date.now();
@@ -242,7 +265,9 @@ export const useCamera = () => {
     if (
       exerciseRef.current !== 'Bicep Curls' &&
       recordingRef.current &&
-      (diagNow - lastCurlLogRef.current > 150 || evaluationResult.isRepCompleted)
+      // every frame for crunches (a single in-between frame decided whether a rep started)
+      (diagNow - lastCurlLogRef.current > (exerciseRef.current === 'Crunches' ? 0 : 150) ||
+        evaluationResult.isRepCompleted)
     ) {
       const fps = Math.round((diagFramesRef.current * 1000) / Math.max(1, diagNow - lastCurlLogRef.current));
       diagFramesRef.current = 0;
@@ -387,12 +412,12 @@ export const useCamera = () => {
     const id = setInterval(() => {
       const shown = warningFilterRef.current.update(rawWarningRef.current, Date.now());
       if (shown !== shownWarningRef.current) {
-        shownWarningRef.current = shown;
+        showWarning(shown);
         dispatch(setPostureWarning(shown));
       }
     }, 250);
     return () => clearInterval(id);
-  }, [isRecording, isPaused, isCalibrationOpen, dispatch]);
+  }, [isRecording, isPaused, isCalibrationOpen, dispatch, showWarning]);
 
   // Calibration skeleton: driven by the sliders, not by camera frames. It is the only
   // React-state-driven path left; live frames go straight through processPose.
